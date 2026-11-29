@@ -1,0 +1,181 @@
+{
+  "model_name": "Logistic Regression",
+  "estimator": "sklearn.pipeline.Pipeline",
+  "pipeline_steps": [
+    "scaler",
+    "classifier"
+  ],
+  "classifier_parameters": {
+    "C": 1.0,
+    "class_weight": "balanced",
+    "dual": false,
+    "fit_intercept": true,
+    "intercept_scaling": 1,
+    "l1_ratio": null,
+    "max_iter": 2000,
+    "multi_class": "deprecated",
+    "n_jobs": null,
+    "penalty": "l2",
+    "random_state": 42,
+    "solver": "lbfgs",
+    "tol": 0.0001,
+    "verbose": 0,
+    "warm_start": false
+  },
+  "feature_names": [
+    "radius_mean",
+    "texture_mean",
+    "perimeter_mean",
+    "area_mean",
+    "smoothness_mean",
+    "compactness_mean",
+    "concavity_mean",
+    "concave_points_mean",
+    "symmetry_mean",
+    "fractal_dimension_mean",
+    "radius_se",
+    "texture_se",
+    "perimeter_se",
+    "area_se",
+    "smoothness_se",
+    "compactness_se",
+    "concavity_se",
+    "concave_points_se",
+    "symmetry_se",
+    "fractal_dimension_se",
+    "radius_worst",
+    "texture_worst",
+    "perimeter_worst",
+    "area_worst",
+    "smoothness_worst",
+    "compactness_worst",
+    "concavity_worst",
+    "concave_points_worst",
+    "symmetry_worst",
+    "fractal_dimension_worst"
+  ],
+  "feature_order": [
+    "radius_mean",
+    "texture_mean",
+    "perimeter_mean",
+    "area_mean",
+    "smoothness_mean",
+    "compactness_mean",
+    "concavity_mean",
+    "concave_points_mean",
+    "symmetry_mean",
+    "fractal_dimension_mean",
+    "radius_se",
+    "texture_se",
+    "perimeter_se",
+    "area_se",
+    "smoothness_se",
+    "compactness_se",
+    "concavity_se",
+    "concave_points_se",
+    "symmetry_se",
+    "fractal_dimension_se",
+    "radius_worst",
+    "texture_worst",
+    "perimeter_worst",
+    "area_worst",
+    "smoothness_worst",
+    "compactness_worst",
+    "concavity_worst",
+    "concave_points_worst",
+    "symmetry_worst",
+    "fractal_dimension_worst"
+  ],
+  "class_labels": {
+    "0": "B",
+    "1": "M"
+  },
+  "dataset": {
+    "name": "Wisconsin Diagnostic Breast Cancer (WDBC)",
+    "data_sha256": "d606af411f3e5be8a317a5a8b652b425aaf0ff38ca683d5327ffff94c3695f4a",
+    "documentation_sha256": "840e04e3f20f8a5b326892f3b9cbc01c4cd6f7e6c597630b701ef6c0ac79f5ef",
+    "rows": 569,
+    "columns_in_source": 32,
+    "unique_ids": 569,
+    "class_counts": {
+      "B": 357,
+      "M": 212
+    },
+    "target": "diagnosis",
+    "target_encoding": {
+      "B": 0,
+      "M": 1
+    },
+    "identifier_excluded_from_features": true
+  },
+  "training_configuration": {
+    "test_size": 0.2,
+    "split_random_state": 42,
+    "cross_validation": "StratifiedKFold",
+    "cross_validation_splits": 5,
+    "cross_validation_random_state": 42,
+    "model_selection": {
+      "method": "Among candidates within one standard error of the best CV malignant recall, maximize CV malignant F1, then ROC-AUC, precision, lower F1 variation, and lower model complexity.",
+      "recall_reference_model": "Logistic Regression",
+      "best_mean_cv_malignant_recall": 0.9588235294117646,
+      "recall_standard_error": 0.01499711621644937,
+      "eligible_candidates": [
+        "Logistic Regression",
+        "SVM"
+      ],
+      "selected_model": "Logistic Regression"
+    },
+    "final_refit_rows": 569,
+    "final_refit_after_holdout_evaluation": true
+  },
+  "cross_validation_metrics": {
+    "accuracy": {
+      "mean": 0.9714285714285713,
+      "std": 0.019962529807236215,
+      "train_mean": 0.987912087912088,
+      "train_validation_gap": 0.016483516483516647
+    },
+    "precision_malignant": {
+      "mean": 0.9650216450216451,
+      "std": 0.031962009644750114,
+      "train_mean": 0.9866991838194649,
+      "train_validation_gap": 0.02167753879781975
+    },
+    "recall_malignant": {
+      "mean": 0.9588235294117646,
+      "std": 0.033534571326445245,
+      "train_mean": 0.9808823529411764,
+      "train_validation_gap": 0.022058823529411797
+    },
+    "f1_malignant": {
+      "mean": 0.9616227164572395,
+      "std": 0.026944765731939435,
+      "train_mean": 0.9837746102951226,
+      "train_validation_gap": 0.022151893837883074
+    },
+    "roc_auc_malignant": {
+      "mean": 0.9953560371517026,
+      "std": 0.005312502652728107,
+      "train_mean": 0.9980198658410732,
+      "train_validation_gap": 0.00266382868937054
+    }
+  },
+  "holdout_metrics": {
+    "accuracy": 0.9736842105263158,
+    "precision_malignant": 0.975609756097561,
+    "recall_malignant": 0.9523809523809523,
+    "f1_malignant": 0.963855421686747,
+    "roc_auc_malignant": 0.9953703703703703
+  },
+  "environment": {
+    "python_version": "3.12.5",
+    "scikit_learn_version": "1.6.1",
+    "pandas_version": "2.2.2",
+    "numpy_version": "1.26.4"
+  },
+  "limitations": [
+    "Holdout metrics are from one split and are not clinical validation.",
+    "The dataset is historical and does not establish performance on current clinical populations.",
+    "This educational prototype is not a diagnostic system."
+  ]
+}

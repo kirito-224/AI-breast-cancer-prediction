@@ -45,7 +45,8 @@ DIAGNOSTIC_FEATURES = (
     "symmetry_worst",
     "fractal_dimension_worst",
 )
-MODEL_FEATURES = ("id", *DIAGNOSTIC_FEATURES)
+MODEL_FEATURES = ("id", *DIAGNOSTIC_FEATURES)  # Legacy root model schema.
+SUPPORTED_MODEL_SCHEMAS = {MODEL_FEATURES, DIAGNOSTIC_FEATURES}
 MODEL_CLASSES = {"B", "M"}
 
 
@@ -88,12 +89,14 @@ class PredictionService:
         names = getattr(model, "feature_names_in_", None)
         count = getattr(model, "n_features_in_", None)
         classes = getattr(model, "classes_", None)
-        if names is None or tuple(str(name) for name in names) != MODEL_FEATURES:
+        model_features = tuple(str(name) for name in names) if names is not None else ()
+        if model_features not in SUPPORTED_MODEL_SCHEMAS:
             raise ModelLoadError("The saved model feature schema does not match the application schema.")
-        if count != len(MODEL_FEATURES) or len(set(names)) != len(MODEL_FEATURES):
+        if count != len(model_features) or len(set(model_features)) != len(model_features):
             raise ModelLoadError("The saved model has an invalid number of input features.")
-        if classes is None or {str(value) for value in classes} != MODEL_CLASSES:
-            raise ModelLoadError("The saved model must support the expected B and M classes.")
+        class_labels = {str(value) for value in classes} if classes is not None else set()
+        if class_labels not in (MODEL_CLASSES, {"0", "1"}):
+            raise ModelLoadError("The saved model must support B/M labels or the documented 0/1 encoding.")
         if not callable(getattr(model, "predict", None)) or not callable(getattr(model, "predict_proba", None)):
             raise ModelLoadError("The saved model must provide predict() and predict_proba().")
 
@@ -142,8 +145,9 @@ class PredictionService:
         model = self.load_model()
         self._validate_model_schema(model)
 
+        model_features = tuple(str(name) for name in model.feature_names_in_)
         row = {"id": 0.0, **validated}
-        input_frame = pd.DataFrame([[row[name] for name in MODEL_FEATURES]], columns=MODEL_FEATURES)
+        input_frame = pd.DataFrame([[row[name] for name in model_features]], columns=model_features)
         try:
             predicted_values = np.asarray(model.predict(input_frame)).reshape(-1)
             probabilities = np.asarray(model.predict_proba(input_frame), dtype=float)
@@ -152,7 +156,8 @@ class PredictionService:
             raise PredictionError("The prediction model could not process this input.") from exc
 
         classes = [str(value) for value in model.classes_]
-        if predicted_values.shape != (1,) or str(predicted_values[0]) not in MODEL_CLASSES:
+        label_for = {"0": "B", "1": "M"} if set(classes) == {"0", "1"} else {value: value for value in classes}
+        if predicted_values.shape != (1,) or str(predicted_values[0]) not in label_for:
             raise PredictionError("The prediction model returned an invalid class.")
         if probabilities.shape != (1, len(classes)):
             raise PredictionError("The prediction model returned an invalid probability shape.")
@@ -162,12 +167,14 @@ class PredictionService:
         if not np.isclose(row_probabilities.sum(), 1.0, rtol=1e-5, atol=1e-7):
             raise PredictionError("The prediction model returned probabilities that do not sum to 1.")
 
-        predicted_class = str(predicted_values[0])
-        probability_class = classes[int(np.argmax(row_probabilities))]
+        predicted_class = label_for[str(predicted_values[0])]
+        probability_class = label_for[classes[int(np.argmax(row_probabilities))]]
         if predicted_class != probability_class:
             raise PredictionError("Predicted class does not match the highest model probability.")
 
-        class_probabilities = {name: float(row_probabilities[index]) for index, name in enumerate(classes)}
+        class_probabilities = {
+            label_for[name]: float(row_probabilities[index]) for index, name in enumerate(classes)
+        }
         return {
             "predicted_class": predicted_class,
             "confidence": class_probabilities[predicted_class],
