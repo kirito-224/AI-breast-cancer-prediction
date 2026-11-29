@@ -53,3 +53,4 @@ Thumbs.db
 # Uncomment if you don't want to include the model file
 # *.pkl
 # *.h5
+WORK_LOG.md
