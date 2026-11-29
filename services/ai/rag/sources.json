@@ -1,0 +1,26 @@
+[
+  {
+    "id": "nci-breast-diagnosis",
+    "title": "Breast Cancer Diagnosis",
+    "organization": "National Cancer Institute",
+    "url": "https://www.cancer.gov/types/breast/diagnosis",
+    "review_date": "2026-11-29",
+    "content": "Breast cancer evaluation can involve a health history, physical examination, imaging tests, and other clinical steps. A biopsy is needed to determine whether a suspicious area contains cancer. An educational prediction from a statistical model is not a substitute for diagnostic evaluation by a qualified healthcare professional."
+  },
+  {
+    "id": "acs-breast-biopsy",
+    "title": "Breast Biopsy",
+    "organization": "American Cancer Society",
+    "url": "https://www.cancer.org/cancer/types/breast-cancer/screening-tests-and-early-detection/breast-biopsy.html",
+    "review_date": "2026-11-29",
+    "content": "A breast biopsy removes cells or tissue so they can be examined. Biopsy is used to find out whether a breast change is cancer. The appropriate evaluation depends on a person's clinical situation and should be discussed with a healthcare professional. A machine-learning estimate cannot confirm or rule out cancer."
+  },
+  {
+    "id": "who-breast-cancer",
+    "title": "Breast Cancer Fact Sheet",
+    "organization": "World Health Organization",
+    "url": "https://www.who.int/news-room/fact-sheets/detail/breast-cancer",
+    "review_date": "2026-11-29",
+    "content": "Breast cancer is a disease that requires assessment and care by qualified health professionals. Early diagnosis and appropriate care are important public-health topics. General educational information cannot determine an individual's diagnosis or replace professional medical assessment."
+  }
+]

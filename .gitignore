@@ -23,8 +23,11 @@ var/
 # SQLite database
 *.db
 *.db-journal
+*.db-wal
+*.db-shm
 
 # Virtual environment
+.venv/
 venv/
 ENV/
 env/
@@ -41,6 +44,14 @@ env/
 # Debug logs
 *.log
 
+# Test and coverage artifacts
+.pytest_cache/
+.coverage
+coverage.xml
+htmlcov/
+.ruff_cache/
+.mypy_cache/
+
 # OS-specific
 .DS_Store
 Thumbs.db
@@ -48,8 +59,11 @@ Thumbs.db
 # Local development settings
 .env
 .env.local
+.env.*
+!.env.example
 
 # Required project artifacts in data/, models/, and reports/ must remain trackable.
 # Do not uncomment these generic model ignores for this project:
 # *.pkl
 # *.h5
+WORK_LOG.md 

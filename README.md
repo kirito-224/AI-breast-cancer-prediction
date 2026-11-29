@@ -185,3 +185,26 @@ model.pkl  # original backup; not used for app inference
 templates/
 static/
 ```
+
+## Phase 5: educational AI and local RAG
+
+Phase 5 adds two authenticated, CSRF-protected JSON endpoints under `/api/v1/ai`:
+
+| Method | Endpoint | Purpose |
+| --- | --- | --- |
+| `POST` | `/api/v1/ai/explain/{prediction_id}` | Explain an owned prediction using a narrow, non-identifying summary. Send `{}` as the JSON body. |
+| `POST` | `/api/v1/ai/ask` | Answer a general breast-health education question. Send `{"question":"How is breast cancer evaluated?"}`. |
+
+As with other API POST requests, first obtain `/api/v1/csrf-token` and send its token in `X-CSRF-Token`. Requests are limited to 5 per authenticated user per 60-second window across both AI endpoints. The independent quota is stored in an additive `api_ai_rate_limits` SQLite table and shared by workers using the same database.
+
+### Gemini configuration and free-tier limits
+
+Install the dependencies and copy `.env.example` to a local `.env`, then set `GEMINI_API_KEY` from a Google AI Studio project that is not connected to paid billing. `GEMINI_MODEL` defaults to `gemini-4-hydrogen`; the provider rejects models outside this explicit free-tier allowlist and never falls back to another model or enables billing. Missing configuration, timeouts, provider quota errors, and invalid model output return safe JSON errors. No Gemini requests are made by automated tests.
+
+Google's current free-tier terms state that submitted content may be used to improve its products. Therefore the application does not send prediction IDs, account identity, email addresses, feature measurements, or stored medical records to Gemini. The explainer sends only the predicted class, stored classifier confidence explicitly labeled as model confidence, model name, selected aggregate evaluation metrics, and limitations. The question endpoint accepts short general educational questions only and rejects common identifiers, measurement key/value dumps, and personal-case wording. Do not put personal health information into an AI question. Provider requests are capped at 12,000 prompt characters and 700 output tokens, use a 12-second timeout, and set `store=False`; the free-tier product-improvement terms still apply to content submitted for generation.
+
+### Local retrieval and safety
+
+The local source set is `services/ai/rag/sources.json`. It contains short educational notes and source metadata for the National Cancer Institute, American Cancer Society, and WHO, with direct source URLs. Text is normalized, split into overlapping chunks, represented by local TF-IDF with latent semantic analysis (LSA), and ranked by cosine similarity in an in-process vector store. No embedding API, paid vector database, external crawl, or medical-record ingestion is used. If local retrieval has no relevant evidence, the service returns a no-evidence response without calling Gemini. The response validator enforces an exact schema and source-ID allowlist; URLs in responses come only from the local source metadata. A fixed server-controlled disclaimer and professional-evaluation guidance are included.
+
+The AI is educational and experimental. It cannot diagnose, rule out disease, recommend treatment, or establish clinical certainty. The existing prediction service, trained model, database records, web routes, HTML, CSS, PDF, and email behavior are unchanged. The new API route is available to existing authenticated clients; no frontend changes were made.

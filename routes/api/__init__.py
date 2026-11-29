@@ -82,11 +82,12 @@ def handle_unexpected_error(exc: Exception):
     return error("INTERNAL_ERROR", "The request could not be completed.", 500)
 
 
-from routes.api import analytics, history, model, prediction  # noqa: E402
+from routes.api import ai, analytics, history, model, prediction  # noqa: E402
 
 api_v1.register_blueprint(prediction.blueprint)
 api_v1.register_blueprint(history.blueprint)
 api_v1.register_blueprint(analytics.blueprint)
 api_v1.register_blueprint(model.blueprint)
+api_v1.register_blueprint(ai.blueprint, url_prefix="/ai")
 
 __all__ = ["api_v1", "handle_http_error"]

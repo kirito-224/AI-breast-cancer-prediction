@@ -22,6 +22,7 @@ import time
 import logging
 from pathlib import Path
 from werkzeug.exceptions import HTTPException
+from dotenv import load_dotenv
 from services.prediction_service import (
     DIAGNOSTIC_FEATURES,
     ModelLoadError,
@@ -33,6 +34,12 @@ from database import db as database
 from repositories import prediction_repository
 from services import history_service
 from routes.api import api_v1, handle_http_error
+from services.ai.ai_service import AIService
+from services.ai.base_provider import ProviderConfigurationError
+from services.ai.gemini_provider import GeminiProvider
+from services.ai.rag.retriever import EducationalRetriever
+
+load_dotenv(Path(__file__).with_name('.env'))
 
 app = Flask(__name__, template_folder='templates')
 logger = logging.getLogger(__name__)
@@ -47,6 +54,8 @@ app.config.update(
     MAX_CONTENT_LENGTH=64 * 1024,
     API_PREDICT_RATE_LIMIT=10,
     API_PREDICT_RATE_WINDOW_SECONDS=60,
+    API_AI_RATE_LIMIT=5,
+    API_AI_RATE_WINDOW_SECONDS=60,
 )
 
 MAIL_SENDER = os.environ.get('MAIL_SENDER', '')
@@ -86,6 +95,15 @@ _model_hash = hashlib.sha256(prediction_service.model_path.read_bytes()).hexdige
 PREDICTION_MODEL_VERSION = f'{_model_name}:{_model_hash}'
 app.extensions['prediction_service'] = prediction_service
 app.extensions['prediction_model_version'] = PREDICTION_MODEL_VERSION
+_ai_sources_path = Path(__file__).parent / 'services' / 'ai' / 'rag' / 'sources.json'
+_ai_retriever = EducationalRetriever(_ai_sources_path)
+try:
+    _ai_provider = GeminiProvider() if os.environ.get('GEMINI_API_KEY') else None
+except ProviderConfigurationError:
+    # Keep the rest of the application available if AI is misconfigured.
+    logger.warning('Generative AI provider configuration is unavailable.')
+    _ai_provider = None
+app.extensions['ai_service'] = AIService(_ai_retriever, _ai_provider)
 app.register_blueprint(api_v1)
 
 
