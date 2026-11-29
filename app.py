@@ -8,6 +8,9 @@ from reportlab.lib.styles import getSampleStyleSheet
 import datetime
 import os
 import sqlite3
+import hashlib
+import json
+import threading
 from werkzeug.security import generate_password_hash, check_password_hash
 import re
 import smtplib
@@ -25,9 +28,15 @@ from services.prediction_service import (
     PredictionInputError,
     PredictionService,
 )
+from database import db as database
+from repositories import prediction_repository
+from services import history_service
 
 app = Flask(__name__, template_folder='templates')
 logger = logging.getLogger(__name__)
+app.config['DATABASE'] = os.environ.get(
+    'APP_DATABASE_PATH', str(Path(__file__).with_name('users.db'))
+)
 app.secret_key = os.environ.get('SECRET_KEY') or secrets.token_hex(32)
 app.config.update(
     SESSION_COOKIE_HTTPONLY=True,
@@ -41,40 +50,35 @@ MAIL_SENDER_NAME = os.environ.get('MAIL_SENDER_NAME', 'Breast Cancer Predictor')
 MAIL_SERVER = os.environ.get('MAIL_SERVER', 'smtp.gmail.com')
 MAIL_PORT = int(os.environ.get('MAIL_PORT', '587'))
 
-# Initialize database
-def init_db():
-    conn = sqlite3.connect('users.db')
-    cursor = conn.cursor()
-    cursor.execute('''
-    CREATE TABLE IF NOT EXISTS users (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        name TEXT NOT NULL,
-        email TEXT UNIQUE NOT NULL,
-        password TEXT NOT NULL,
-        role TEXT NOT NULL,
-        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-    )
-    ''')
-    
-    # Create password reset tokens table
-    cursor.execute('''
-    CREATE TABLE IF NOT EXISTS password_resets (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        user_id INTEGER NOT NULL,
-        token TEXT NOT NULL,
-        expires_at TIMESTAMP NOT NULL,
-        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-        FOREIGN KEY (user_id) REFERENCES users (id)
-    )
-    ''')
-    
-    conn.commit()
-    conn.close()
+_initialized_database_paths = set()
+_database_init_lock = threading.Lock()
 
-# Create database if it doesn't exist
-init_db()
 
-prediction_service = PredictionService(Path(__file__).with_name('model.pkl'))
+def init_db(db_path=None):
+    """Initialize schema additively; existing account tables and records are preserved."""
+    return database.init_db(db_path or app.config['DATABASE'])
+
+
+@app.before_request
+def ensure_database_initialized():
+    path = str(Path(app.config['DATABASE']).resolve())
+    with _database_init_lock:
+        if path not in _initialized_database_paths:
+            init_db(path)
+            _initialized_database_paths.add(path)
+    # Remove prediction payloads from legacy signed cookies without logging values.
+    session.pop('prediction', None)
+    session.pop('visualization_data', None)
+
+prediction_service = PredictionService(Path(__file__).parent / 'models' / 'model.pkl')
+_model_metadata_path = Path(__file__).parent / 'models' / 'model_metadata.json'
+try:
+    _model_metadata = json.loads(_model_metadata_path.read_text(encoding='utf-8'))
+    _model_name = _model_metadata.get('model_name', 'model')
+except (OSError, ValueError):
+    _model_name = 'model'
+_model_hash = hashlib.sha256(prediction_service.model_path.read_bytes()).hexdigest()[:12]
+PREDICTION_MODEL_VERSION = f'{_model_name}:{_model_hash}'
 
 # Authentication Helper Functions
 def is_valid_email(email):
@@ -86,12 +90,11 @@ def is_strong_password(password):
     return len(password) >= 8 and any(c.isupper() for c in password) and any(c.islower() for c in password) and any(c.isdigit() for c in password)
 
 def get_user_by_email(email):
-    conn = sqlite3.connect('users.db')
-    cursor = conn.cursor()
-    cursor.execute('SELECT * FROM users WHERE email = ?', (email,))
-    user = cursor.fetchone()
-    conn.close()
-    return user
+    with database.connection(app.config['DATABASE']) as conn:
+        row = database.execute_query(
+            conn, 'SELECT * FROM users WHERE email = ?', (email,)
+        ).fetchone()
+    return tuple(row) if row else None
 
 def login_required(view):
     def wrapped_view(**kwargs):
@@ -110,29 +113,22 @@ def generate_reset_token(user_id):
     expires_at = datetime.datetime.now() + datetime.timedelta(hours=1)
     
     # Store token in database
-    conn = sqlite3.connect('users.db')
-    cursor = conn.cursor()
-    cursor.execute(
-        'INSERT INTO password_resets (user_id, token, expires_at) VALUES (?, ?, ?)',
-        (user_id, token, expires_at)
-    )
-    conn.commit()
-    conn.close()
+    with database.transaction(app.config['DATABASE']) as conn:
+        database.execute_query(
+            conn,
+            'INSERT INTO password_resets (user_id, token, expires_at) VALUES (?, ?, ?)',
+            (user_id, token, expires_at),
+        )
     
     return token
 
 def verify_reset_token(token):
-    conn = sqlite3.connect('users.db')
-    cursor = conn.cursor()
-    
-    # Get the token record
-    cursor.execute('''
+    with database.connection(app.config['DATABASE']) as conn:
+        result = database.execute_query(conn, '''
         SELECT user_id, expires_at 
         FROM password_resets 
         WHERE token = ? AND expires_at > ?
-    ''', (token, datetime.datetime.now()))
-    
-    result = cursor.fetchone()
+    ''', (token, datetime.datetime.now())).fetchone()
     
     if result:
         user_id, expires_at = result
@@ -237,14 +233,12 @@ def signup():
             return render_template('signup.html', error='Email is already registered')
         
         # Create the user
-        conn = sqlite3.connect('users.db')
-        cursor = conn.cursor()
-        cursor.execute(
-            'INSERT INTO users (name, email, password, role) VALUES (?, ?, ?, ?)',
-            (name, email, generate_password_hash(password), role)
-        )
-        conn.commit()
-        conn.close()
+        with database.transaction(app.config['DATABASE']) as conn:
+            database.execute_query(
+                conn,
+                'INSERT INTO users (name, email, password, role) VALUES (?, ?, ?, ?)',
+                (name, email, generate_password_hash(password), role),
+            )
         
         return redirect(url_for('login', success='Account created successfully! Please log in.'))
     
@@ -348,15 +342,13 @@ def reset_password():
             return render_template('reset_password.html', error='Password must be at least 8 characters long and include uppercase, lowercase, and numbers', token=token)
         
         # Update password
-        conn = sqlite3.connect('users.db')
-        cursor = conn.cursor()
-        cursor.execute('UPDATE users SET password = ? WHERE id = ?', (generate_password_hash(password), user_id))
-        
-        # Delete used token
-        cursor.execute('DELETE FROM password_resets WHERE token = ?', (token,))
-        
-        conn.commit()
-        conn.close()
+        with database.transaction(app.config['DATABASE']) as conn:
+            database.execute_query(
+                conn,
+                'UPDATE users SET password = ? WHERE id = ?',
+                (generate_password_hash(password), user_id),
+            )
+            database.execute_query(conn, 'DELETE FROM password_resets WHERE token = ?', (token,))
         
         return redirect(url_for('login', success='Your password has been reset successfully. Please log in with your new password.'))
     
@@ -372,8 +364,7 @@ def tool():
 @app.route('/predict', methods=['POST'])
 @login_required
 def predict():
-    session.pop('prediction', None)
-    session.pop('visualization_data', None)
+    session.pop('last_prediction_id', None)
     form_data = request.form.to_dict()
     diagnostic_input = {name: request.form.get(name) for name in DIAGNOSTIC_FEATURES}
 
@@ -381,11 +372,8 @@ def predict():
         prediction_result = prediction_service.predict(diagnostic_input)
     except PredictionInputError as exc:
         return render_template(
-            'index.html',
-            warning_message=str(exc),
-            form_data=form_data,
-            user_name=session.get('user_name'),
-            user_role=session.get('user_role'),
+            'index.html', warning_message=str(exc), form_data=form_data,
+            user_name=session.get('user_name'), user_role=session.get('user_role'),
             patient_name=request.form.get('patient_name'),
             patient_age=request.form.get('patient_age'),
             patient_gender=request.form.get('patient_gender'),
@@ -396,379 +384,239 @@ def predict():
     except ModelLoadError:
         logger.exception("Prediction model is unavailable.")
         return render_template(
-            'index.html',
-            warning_message="Prediction is temporarily unavailable because the model could not be loaded.",
-            form_data=form_data,
-            user_name=session.get('user_name'),
-            user_role=session.get('user_role'),
+            'index.html', warning_message="Prediction is temporarily unavailable because the model could not be loaded.",
+            form_data=form_data, user_name=session.get('user_name'), user_role=session.get('user_role'),
         ), 503
     except PredictionError:
         logger.exception("Prediction failed while processing validated diagnostic input.")
         return render_template(
-            'index.html',
-            warning_message="The model could not process this input. Please review the measurements and try again.",
-            form_data=form_data,
-            user_name=session.get('user_name'),
-            user_role=session.get('user_role'),
+            'index.html', warning_message="The model could not process this input. Please review the measurements and try again.",
+            form_data=form_data, user_name=session.get('user_name'), user_role=session.get('user_role'),
         ), 500
 
-    result = "Malignant (M)" if prediction_result['predicted_class'] == 'M' else "Benign (B)"
+    predicted_class = prediction_result['predicted_class']
+    result = "Malignant (M)" if predicted_class == 'M' else "Benign (B)"
     confidence = prediction_result['confidence']
     features = prediction_result['features']
-    patient_details = {
-        'name': request.form.get('patient_name'),
-        'age': request.form.get('patient_age'),
-        'gender': request.form.get('patient_gender'),
-        'contact': request.form.get('patient_contact'),
-        'blood_group': request.form.get('patient_blood'),
-        'email': request.form.get('patient_email')
-    }
+    supplied_email = request.form.get('patient_email', '').strip()
+    recipient_email = supplied_email if supplied_email and is_valid_email(supplied_email) else None
 
-    session['prediction'] = {
-        'result': result,
-        'confidence': f'{confidence:.2%}',
-        'probabilities': prediction_result['probabilities'],
-        'patient': patient_details,
-        'features': list(features.values()),
-        'timestamp': datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-        'doctor': session.get('user_name')
-    }
+    try:
+        saved_prediction = prediction_repository.create_prediction(
+            user_id=int(session['user_id']),
+            diagnosis=predicted_class,
+            confidence=confidence,
+            features=features,
+            model_version=PREDICTION_MODEL_VERSION,
+            recipient_email=recipient_email,
+            db_path=app.config['DATABASE'],
+        )
+    except (sqlite3.Error, prediction_repository.PredictionRepositoryError):
+        logger.error("Prediction persistence failed.")
+        return render_template(
+            'index.html', warning_message="The prediction could not be saved. Please try again.",
+            form_data=form_data, user_name=session.get('user_name'), user_role=session.get('user_role'),
+            patient_name=request.form.get('patient_name'),
+            patient_age=request.form.get('patient_age'),
+            patient_gender=request.form.get('patient_gender'),
+            patient_contact=request.form.get('patient_contact'),
+            patient_blood=request.form.get('patient_blood'),
+            patient_email=request.form.get('patient_email'),
+        ), 500
 
+    prediction_id = int(saved_prediction['id'])
+    session['last_prediction_id'] = prediction_id
     visualization_data = {name: features[name] for name in (
         'radius_worst', 'area_worst', 'perimeter_worst', 'concave_points_mean',
         'concavity_worst', 'compactness_worst', 'texture_worst', 'area_mean'
     )}
-    session['visualization_data'] = visualization_data
 
-    return render_template(
+    response = make_response(render_template(
         'index.html',
         prediction_text=f'Breast Cancer Prediction: {result}',
         confidence=f'Confidence: {confidence:.2%}',
         warning_message=None,
-        patient_name=patient_details['name'],
-        patient_age=patient_details['age'],
-        patient_gender=patient_details['gender'],
-        patient_contact=patient_details['contact'],
-        patient_blood=patient_details['blood_group'],
-        patient_email=patient_details['email'],
+        patient_name=request.form.get('patient_name'),
+        patient_age=request.form.get('patient_age'),
+        patient_gender=request.form.get('patient_gender'),
+        patient_contact=request.form.get('patient_contact'),
+        patient_blood=request.form.get('patient_blood'),
+        patient_email=request.form.get('patient_email'),
         user_name=session.get('user_name'),
         user_role=session.get('user_role'),
         form_data=form_data,
         visualization_data=visualization_data,
-    )
+        prediction_id=prediction_id,
+    ))
+    response.headers['X-Prediction-ID'] = str(prediction_id)
+    return response
+
+def _prediction_id_from_request(payload=None):
+    payload = payload or {}
+    raw_id = payload.get('prediction_id') or request.args.get('prediction_id') or session.get('last_prediction_id')
+    try:
+        prediction_id = int(raw_id)
+    except (TypeError, ValueError):
+        return None
+    return prediction_id if prediction_id > 0 else None
+
+
+def generate_pdf_data(prediction_data, generated_by='N/A'):
+    """Build the existing ReportLab report from a user-owned database record."""
+    buffer = io.BytesIO()
+    doc = SimpleDocTemplate(buffer, pagesize=letter)
+    styles = getSampleStyleSheet()
+    elements = []
+
+    elements.append(Paragraph("Breast Cancer Prediction Report", styles['Title']))
+    elements.append(Spacer(1, 20))
+    elements.append(Paragraph(f"Report Generated: {prediction_data['created_at']}", styles['Normal']))
+    elements.append(Paragraph(f"Generated By: {generated_by}", styles['Normal']))
+    elements.append(Spacer(1, 20))
+
+    # Keep the existing report table layout without persisting patient identifiers.
+    elements.append(Paragraph("Patient Information", styles['Heading2']))
+    patient_data = [
+        ["Name:", "Not stored"],
+        ["Age:", "Not stored"],
+        ["Gender:", "Not stored"],
+        ["Contact:", "Not stored"],
+        ["Blood Group:", "Not stored"],
+        ["Email:", "Not stored"],
+    ]
+    patient_table = Table(patient_data, colWidths=[100, 300])
+    patient_table.setStyle(TableStyle([
+        ('BACKGROUND', (0, 0), (0, -1), colors.lightgrey),
+        ('TEXTCOLOR', (0, 0), (0, -1), colors.black),
+        ('ALIGN', (0, 0), (-1, -1), 'LEFT'),
+        ('FONTNAME', (0, 0), (-1, -1), 'Helvetica'),
+        ('FONTSIZE', (0, 0), (-1, -1), 10),
+        ('BOTTOMPADDING', (0, 0), (-1, -1), 6),
+        ('GRID', (0, 0), (-1, -1), 1, colors.black),
+    ]))
+    elements.append(patient_table)
+    elements.append(Spacer(1, 20))
+
+    result = "Malignant (M)" if prediction_data['diagnosis'] == 'M' else "Benign (B)"
+    result_color = colors.red if prediction_data['diagnosis'] == 'M' else colors.green
+    elements.append(Paragraph("Prediction Results", styles['Heading2']))
+    prediction_table = Table([
+        ["Prediction ID:", str(prediction_data['id'])],
+        ["Diagnosis:", result],
+        ["Confidence:", f"{float(prediction_data['confidence']):.2%}"],
+        ["Model:", prediction_data.get('model_version') or "N/A"],
+    ], colWidths=[100, 300])
+    prediction_table.setStyle(TableStyle([
+        ('BACKGROUND', (0, 0), (0, -1), colors.lightgrey),
+        ('TEXTCOLOR', (0, 0), (0, -1), colors.black),
+        ('TEXTCOLOR', (1, 1), (1, 1), result_color),
+        ('ALIGN', (0, 0), (-1, -1), 'LEFT'),
+        ('FONTNAME', (0, 0), (-1, -1), 'Helvetica'),
+        ('FONTSIZE', (0, 0), (-1, -1), 10),
+        ('BOTTOMPADDING', (0, 0), (-1, -1), 6),
+        ('GRID', (0, 0), (-1, -1), 1, colors.black),
+    ]))
+    elements.append(prediction_table)
+    elements.append(Spacer(1, 20))
+    elements.append(Paragraph("Disclaimer", styles['Heading3']))
+    elements.append(Paragraph(
+        "This report is generated based on machine learning predictions and should be reviewed by a healthcare professional. "
+        "The prediction is not a definitive diagnosis and should be used only as a supporting tool for medical professionals.",
+        styles['Normal'],
+    ))
+    doc.build(elements)
+    pdf_value = buffer.getvalue()
+    buffer.close()
+    return pdf_value
+
 
 @app.route('/generate_pdf')
 @login_required
 def generate_pdf():
-    # Get prediction results from session
-    prediction_data = session.get('prediction', {})
-    
-    # Get patient details from session instead of query parameters
-    patient_details = prediction_data.get('patient', {})
-    patient_name = patient_details.get('name', request.args.get('name', 'N/A'))
-    patient_age = patient_details.get('age', request.args.get('age', 'N/A'))
-    patient_gender = patient_details.get('gender', request.args.get('gender', 'N/A'))
-    patient_contact = patient_details.get('contact', request.args.get('contact', 'N/A'))
-    patient_blood = patient_details.get('blood_group', request.args.get('blood', 'N/A'))
-    patient_email = patient_details.get('email', request.args.get('email', 'N/A'))
-    
-    # Get prediction results
-    result = prediction_data.get('result', 'N/A')
-    confidence = prediction_data.get('confidence', 'N/A')
-    timestamp = prediction_data.get('timestamp', datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
-    doctor_name = prediction_data.get('doctor', session.get('user_name', 'N/A'))
-    
-    # Create a PDF buffer
-    buffer = io.BytesIO()
-    
-    # Create the PDF document
-    doc = SimpleDocTemplate(buffer, pagesize=letter)
-    styles = getSampleStyleSheet()
-    elements = []
-    
-    # Add title
-    title_style = styles['Title']
-    elements.append(Paragraph("Breast Cancer Prediction Report", title_style))
-    elements.append(Spacer(1, 20))
-    
-    # Add timestamp and doctor info
-    elements.append(Paragraph(f"Report Generated: {timestamp}", styles['Normal']))
-    elements.append(Paragraph(f"Generated By: {doctor_name}", styles['Normal']))
-    elements.append(Spacer(1, 20))
-    
-    # Add patient information
-    elements.append(Paragraph("Patient Information", styles['Heading2']))
-    patient_data = [
-        ["Name:", patient_name],
-        ["Age:", patient_age],
-        ["Gender:", patient_gender],
-        ["Contact:", patient_contact],
-        ["Blood Group:", patient_blood],
-        ["Email:", patient_email]
-    ]
-    
-    patient_table = Table(patient_data, colWidths=[100, 300])
-    patient_table.setStyle(TableStyle([
-        ('BACKGROUND', (0, 0), (0, -1), colors.lightgrey),
-        ('TEXTCOLOR', (0, 0), (0, -1), colors.black),
-        ('ALIGN', (0, 0), (-1, -1), 'LEFT'),
-        ('FONTNAME', (0, 0), (-1, -1), 'Helvetica'),
-        ('FONTSIZE', (0, 0), (-1, -1), 10),
-        ('BOTTOMPADDING', (0, 0), (-1, -1), 6),
-        ('GRID', (0, 0), (-1, -1), 1, colors.black)
-    ]))
-    elements.append(patient_table)
-    elements.append(Spacer(1, 20))
-    
-    # Add prediction results
-    elements.append(Paragraph("Prediction Results", styles['Heading2']))
-    
-    # Set color based on result
-    result_color = colors.red if "Malignant" in result else colors.green
-    
-    prediction_data = [
-        ["Diagnosis:", result],
-        ["Confidence:", confidence]
-    ]
-    
-    prediction_table = Table(prediction_data, colWidths=[100, 300])
-    prediction_table.setStyle(TableStyle([
-        ('BACKGROUND', (0, 0), (0, -1), colors.lightgrey),
-        ('TEXTCOLOR', (0, 0), (0, -1), colors.black),
-        ('TEXTCOLOR', (1, 0), (1, 0), result_color),  # Color the result
-        ('ALIGN', (0, 0), (-1, -1), 'LEFT'),
-        ('FONTNAME', (0, 0), (-1, -1), 'Helvetica'),
-        ('FONTSIZE', (0, 0), (-1, -1), 10),
-        ('BOTTOMPADDING', (0, 0), (-1, -1), 6),
-        ('GRID', (0, 0), (-1, -1), 1, colors.black)
-    ]))
-    elements.append(prediction_table)
-    elements.append(Spacer(1, 20))
-    
-    # Add disclaimer
-    elements.append(Paragraph("Disclaimer", styles['Heading3']))
-    elements.append(Paragraph(
-        "This report is generated based on machine learning predictions and should be reviewed by a healthcare professional. "
-        "The prediction is not a definitive diagnosis and should be used only as a supporting tool for medical professionals.",
-        styles['Normal']
-    ))
-    
-    # Build the PDF
-    doc.build(elements)
-    
-    # Get the PDF value from the buffer
-    pdf_value = buffer.getvalue()
-    buffer.close()
-    
-    # Create response
+    prediction_id = _prediction_id_from_request()
+    if prediction_id is None:
+        return "Prediction not found.", 404
+    prediction_data = history_service.get_prediction_details(
+        int(session['user_id']), prediction_id, db_path=app.config['DATABASE']
+    )
+    if prediction_data is None:
+        return "Prediction not found.", 404
+
+    pdf_value = generate_pdf_data(prediction_data, session.get('user_name', 'N/A'))
     response = make_response(pdf_value)
     response.headers['Content-Type'] = 'application/pdf'
-    response.headers['Content-Disposition'] = f'attachment; filename=breast_cancer_report_{patient_name.replace(" ", "_")}.pdf'
-    
+    response.headers['Content-Disposition'] = f'attachment; filename=prediction_report_{prediction_id}.pdf'
     return response
+
 
 @app.route('/send_email_report', methods=['POST'])
 @login_required
 def send_email_report():
-    try:
-        # Get prediction results from session
-        prediction_data = session.get('prediction', {})
-        
-        if not prediction_data:
-            return jsonify({"success": False, "message": "No prediction data available. Please make a prediction first."}), 400
-        
-        # Get patient details
-        patient_details = prediction_data.get('patient', {})
-        patient_email = patient_details.get('email')
-        patient_name = patient_details.get('name')
-        
-        if not patient_email:
-            return jsonify({"success": False, "message": "Patient email not provided. Please include patient email."}), 400
-        
-        # Generate PDF
-        try:
-            pdf_data = generate_pdf_data()
-        except Exception:
-            logger.error("Report PDF generation failed.")
-            return jsonify({"success": False, "message": "Failed to generate the report PDF."}), 500
-        
-        if not MAIL_SENDER or not MAIL_PASSWORD:
-            return jsonify({"success": False, "message": "Email delivery is not configured on this server."}), 503
-        
-        # Prepare email
-        message = MIMEMultipart()
-        message['From'] = f"{MAIL_SENDER_NAME} <{MAIL_SENDER}>"
-        message['To'] = patient_email
-        message['Subject'] = f"Breast Cancer Prediction Report - {patient_name}"
-        
-        # Email body
-        doctor_name = prediction_data.get('doctor', 'Your doctor')
-        result = prediction_data.get('result', '')
-        is_malignant = "Malignant" in result
-        
-        email_body = f"""
-        <html>
-        <body style="font-family: Arial, sans-serif; line-height: 1.6; color: #333;">
-            <div style="max-width: 600px; margin: 0 auto; padding: 20px; border-left: 5px solid {'#e74c3c' if is_malignant else '#27ae60'};">
-                <h2 style="color: #2c3e50;">Breast Cancer Prediction Report</h2>
-                <p>Dear {patient_name},</p>
-                <p>Please find attached your breast cancer prediction report as prepared by Dr. {doctor_name}.</p>
-                <p>The prediction result indicates: <strong style="color: {'#e74c3c' if is_malignant else '#27ae60'};">{result}</strong></p>
-                <p style="font-size: 0.9em; color: #7f8c8d; margin-top: 30px; border-top: 1px solid #eee; padding-top: 15px;">
-                    This is an automated message. Please do not reply to this email.<br>
-                    For any concerns regarding your report, please contact your healthcare provider.
-                </p>
-            </div>
-        </body>
-        </html>
-        """
-        
-        # Attach HTML content
-        message.attach(MIMEText(email_body, 'html'))
-        
-        # Attach PDF
-        attachment = MIMEApplication(pdf_data)
-        attachment.add_header('Content-Disposition', 'attachment', 
-                             filename=f"breast_cancer_report_{patient_name.replace(' ', '_')}.pdf")
-        message.attach(attachment)
-        
-        # Send email
-        try:
-            # Connect to SMTP server and send email
-            with smtplib.SMTP(MAIL_SERVER, MAIL_PORT) as server:
-                server.starttls()
-                server.login(MAIL_SENDER, MAIL_PASSWORD)
-                server.send_message(message)
-            
-            # Log successful email
-            # Return success response
-            return jsonify({
-                "success": True, 
-                "message": f"Report sent to {patient_email} successfully"
-            }), 200
-            
-        except Exception:
-            logger.error("Report email delivery failed.")
-            return jsonify({"success": False, "message": "Failed to send the report email."}), 500
-            
-    except Exception:
-        logger.error("Report email request failed.")
-        return jsonify({"success": False, "message": "An error occurred while sending the email. Please try again."}), 500
+    payload = request.get_json(silent=True) or request.form.to_dict()
+    prediction_id = _prediction_id_from_request(payload)
+    if prediction_id is None:
+        return jsonify({"success": False, "message": "Prediction not found."}), 404
 
-def generate_pdf_data():
-    """Generate PDF data for email attachment"""
-    # Get prediction results from session
-    prediction_data = session.get('prediction', {})
-    
-    # Get patient details from session
-    patient_details = prediction_data.get('patient', {})
-    patient_name = patient_details.get('name', 'N/A')
-    patient_age = patient_details.get('age', 'N/A')
-    patient_gender = patient_details.get('gender', 'N/A')
-    patient_contact = patient_details.get('contact', 'N/A')
-    patient_blood = patient_details.get('blood_group', 'N/A')
-    patient_email = patient_details.get('email', 'N/A')
-    
-    # Get prediction results
-    result = prediction_data.get('result', 'N/A')
-    confidence = prediction_data.get('confidence', 'N/A')
-    timestamp = prediction_data.get('timestamp', datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
-    doctor_name = prediction_data.get('doctor', 'N/A')
-    
-    # Create a PDF buffer
-    buffer = io.BytesIO()
-    
-    # Create the PDF document
-    doc = SimpleDocTemplate(buffer, pagesize=letter)
-    styles = getSampleStyleSheet()
-    elements = []
-    
-    # Add title
-    title_style = styles['Title']
-    elements.append(Paragraph("Breast Cancer Prediction Report", title_style))
-    elements.append(Spacer(1, 20))
-    
-    # Add timestamp and doctor info
-    elements.append(Paragraph(f"Report Generated: {timestamp}", styles['Normal']))
-    elements.append(Paragraph(f"Generated By: Dr. {doctor_name}", styles['Normal']))
-    elements.append(Spacer(1, 20))
-    
-    # Add patient information
-    elements.append(Paragraph("Patient Information", styles['Heading2']))
-    patient_data = [
-        ["Name:", patient_name],
-        ["Age:", patient_age],
-        ["Gender:", patient_gender],
-        ["Contact:", patient_contact],
-        ["Blood Group:", patient_blood],
-        ["Email:", patient_email]
-    ]
-    
-    patient_table = Table(patient_data, colWidths=[100, 300])
-    patient_table.setStyle(TableStyle([
-        ('BACKGROUND', (0, 0), (0, -1), colors.lightgrey),
-        ('TEXTCOLOR', (0, 0), (0, -1), colors.black),
-        ('ALIGN', (0, 0), (-1, -1), 'LEFT'),
-        ('FONTNAME', (0, 0), (-1, -1), 'Helvetica'),
-        ('FONTSIZE', (0, 0), (-1, -1), 10),
-        ('BOTTOMPADDING', (0, 0), (-1, -1), 6),
-        ('GRID', (0, 0), (-1, -1), 1, colors.black)
-    ]))
-    elements.append(patient_table)
-    elements.append(Spacer(1, 20))
-    
-    # Add prediction results
-    elements.append(Paragraph("Prediction Results", styles['Heading2']))
-    
-    # Set color based on result
-    result_color = colors.red if "Malignant" in result else colors.green
-    
-    prediction_data = [
-        ["Diagnosis:", result],
-        ["Confidence:", confidence]
-    ]
-    
-    prediction_table = Table(prediction_data, colWidths=[100, 300])
-    prediction_table.setStyle(TableStyle([
-        ('BACKGROUND', (0, 0), (0, -1), colors.lightgrey),
-        ('TEXTCOLOR', (0, 0), (0, -1), colors.black),
-        ('TEXTCOLOR', (1, 0), (1, 0), result_color),  # Color the result
-        ('ALIGN', (0, 0), (-1, -1), 'LEFT'),
-        ('FONTNAME', (0, 0), (-1, -1), 'Helvetica'),
-        ('FONTSIZE', (0, 0), (-1, -1), 10),
-        ('BOTTOMPADDING', (0, 0), (-1, -1), 6),
-        ('GRID', (0, 0), (-1, -1), 1, colors.black)
-    ]))
-    elements.append(prediction_table)
-    elements.append(Spacer(1, 20))
-    
-    # Add disclaimer
-    elements.append(Paragraph("Disclaimer", styles['Heading3']))
-    elements.append(Paragraph(
-        "This report is generated based on machine learning predictions and should be reviewed by a healthcare professional. "
-        "The prediction is not a definitive diagnosis and should be used only as a supporting tool for medical professionals.",
-        styles['Normal']
-    ))
-    
-    # Build the PDF
-    doc.build(elements)
-    
-    # Get the PDF value from the buffer
-    pdf_value = buffer.getvalue()
-    buffer.close()
-    
-    return pdf_value
+    prediction_data = history_service.get_prediction_details(
+        int(session['user_id']), prediction_id, db_path=app.config['DATABASE']
+    )
+    if prediction_data is None:
+        return jsonify({"success": False, "message": "Prediction not found."}), 404
+
+    # Resolve the mail recipient only after the owner-scoped detail lookup;
+    # the address is intentionally excluded from history and PDF payloads.
+    mail_record = prediction_repository.get_prediction_by_id(
+        prediction_id, int(session['user_id']), db_path=app.config['DATABASE']
+    )
+    recipient_email = payload.get('patient_email') or (mail_record or {}).get('recipient_email')
+    if not recipient_email or not is_valid_email(recipient_email):
+        return jsonify({"success": False, "message": "A valid report recipient email is required."}), 400
+    if not MAIL_SENDER or not MAIL_PASSWORD:
+        return jsonify({"success": False, "message": "Email delivery is not configured on this server."}), 503
+
+    result = "Malignant (M)" if prediction_data['diagnosis'] == 'M' else "Benign (B)"
+    color = '#e74c3c' if prediction_data['diagnosis'] == 'M' else '#27ae60'
+    message = MIMEMultipart()
+    message['From'] = f"{MAIL_SENDER_NAME} <{MAIL_SENDER}>"
+    message['To'] = recipient_email
+    message['Subject'] = "Breast Cancer Prediction Report"
+    email_body = f"""
+    <html><body style="font-family: Arial, sans-serif; line-height: 1.6; color: #333;">
+      <div style="max-width: 600px; margin: 0 auto; padding: 20px; border-left: 5px solid {color};">
+        <h2 style="color: #2c3e50;">Breast Cancer Prediction Report</h2>
+        <p>Please find your saved prediction report attached.</p>
+        <p>The prediction result indicates: <strong style="color: {color};">{result}</strong></p>
+        <p>This educational prediction is not a definitive diagnosis. Please discuss it with a healthcare professional.</p>
+      </div>
+    </body></html>
+    """
+    message.attach(MIMEText(email_body, 'html'))
+    attachment = MIMEApplication(generate_pdf_data(prediction_data, session.get('user_name', 'N/A')))
+    attachment.add_header('Content-Disposition', 'attachment', filename=f"prediction_report_{prediction_id}.pdf")
+    message.attach(attachment)
+
+    try:
+        with smtplib.SMTP(MAIL_SERVER, MAIL_PORT) as server:
+            server.starttls()
+            server.login(MAIL_SENDER, MAIL_PASSWORD)
+            server.send_message(message)
+    except Exception:
+        logger.error("Report email delivery failed.")
+        return jsonify({"success": False, "message": "Failed to send the report email."}), 500
+
+    return jsonify({"success": True, "message": "Report sent successfully."}), 200
 
 @app.route('/profile', methods=['GET', 'POST'])
 @login_required
 def profile():
     # Get user information
     user_id = session.get('user_id')
-    conn = sqlite3.connect('users.db')
-    cursor = conn.cursor()
-    cursor.execute('SELECT * FROM users WHERE id = ?', (user_id,))
-    user = cursor.fetchone()
-    conn.close()
+    with database.connection(app.config['DATABASE']) as conn:
+        row = database.execute_query(conn, 'SELECT * FROM users WHERE id = ?', (user_id,)).fetchone()
+    user = tuple(row) if row else None
+    if user is None:
+        session.clear()
+        return redirect(url_for('login'))
     
     # Handle form submission for profile update
     message = None
@@ -799,19 +647,16 @@ def profile():
             error = 'New password must be at least 8 characters long and include uppercase, lowercase, and numbers'
         else:
             # Update user information
-            conn = sqlite3.connect('users.db')
-            cursor = conn.cursor()
-            
-            # Update name and email
-            cursor.execute('UPDATE users SET name = ?, email = ? WHERE id = ?', (name, email, user_id))
-            
-            # Update password if provided
-            if new_password:
-                hashed_password = generate_password_hash(new_password)
-                cursor.execute('UPDATE users SET password = ? WHERE id = ?', (hashed_password, user_id))
-            
-            conn.commit()
-            conn.close()
+            with database.transaction(app.config['DATABASE']) as conn:
+                database.execute_query(
+                    conn, 'UPDATE users SET name = ?, email = ? WHERE id = ?', (name, email, user_id)
+                )
+                if new_password:
+                    database.execute_query(
+                        conn,
+                        'UPDATE users SET password = ? WHERE id = ?',
+                        (generate_password_hash(new_password), user_id),
+                    )
             
             # Update session data
             session['user_name'] = name
@@ -820,11 +665,9 @@ def profile():
             message = 'Profile updated successfully'
             
             # Refresh user data
-            conn = sqlite3.connect('users.db')
-            cursor = conn.cursor()
-            cursor.execute('SELECT * FROM users WHERE id = ?', (user_id,))
-            user = cursor.fetchone()
-            conn.close()
+            with database.connection(app.config['DATABASE']) as conn:
+                row = database.execute_query(conn, 'SELECT * FROM users WHERE id = ?', (user_id,)).fetchone()
+            user = tuple(row) if row else None
     
     return render_template('profile.html', 
                           user_name=user[1], 
@@ -835,4 +678,5 @@ def profile():
                           error=error)
 
 if __name__ == '__main__':
+    init_db()
     app.run(debug=True)

@@ -49,8 +49,7 @@ Thumbs.db
 .env
 .env.local
 
-# Machine learning model files (if large)
-# Uncomment if you don't want to include the model file
+# Required project artifacts in data/, models/, and reports/ must remain trackable.
+# Do not uncomment these generic model ignores for this project:
 # *.pkl
 # *.h5
-WORK_LOG.md
