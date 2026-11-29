@@ -5,6 +5,52 @@ Entries are appended chronologically and never removed.
 
 ---
 
+## [2026-11-29] Task: Phase 4.1 — API security and reliability remediation
+
+**Objective:** Apply focused fixes from the Phase 4 API audit without changing the frontend or starting Phase 5.
+
+**Changes:**
+- Updated shared JSON success/error responses and API-scoped after-request handling to set `Cache-Control: private, no-store`, including CSRF, 413, routing, and other error responses.
+- Set Flask `MAX_CONTENT_LENGTH` to 64 KiB and mapped oversized API requests to a generic JSON 413 error.
+- Added a lightweight, SQLite-backed per-user fixed-window limiter: 10 valid API prediction requests per 60 seconds by default. Quota updates use `BEGIN IMMEDIATE`, are shared by workers on the same SQLite database, and affect only `/api/v1/predict`. Added the additive `api_rate_limits` table; no package dependency was added.
+- Capped API history page numbers at 10,000 and scoped analytics to a default trailing 365 days with a maximum 366-day window.
+- Refactored `create_prediction` to read the inserted prediction inside the same transaction before commit. Removed its post-commit second-connection lookup while preserving atomic inserts and rollback behavior.
+- Replaced pass-through metrics serialization with an allowlist and validation for finite [0,1] metrics, the optional 2x2 B/M confusion matrix, and selected evaluation dataset fields. Unexpected artifact keys and malformed nested values are omitted/rejected with safe 503 responses.
+- Added tests for cache headers, oversized bodies, per-user/API-only rate limiting, pagination and analytics bounds, CSRF session binding, transactional rollback, avoiding post-commit reads, and metrics artifact filtering.
+- Updated README with request/rate limits, SQLite storage and multi-host requirements, pagination/analytics limits, and response statuses.
+
+**Verification:** `python -m pytest -q` completed with **57 passed** and six Python/third-party deprecation warnings. `git diff --check` found no whitespace errors; Git printed only LF-to-CRLF advisories. Tests use temporary SQLite databases; no real user database migration was run.
+
+**Dependencies:** None added. The rate limiter is backed by the project’s SQLite database. Multi-host deployments must use a shared transactional database or a central rate-limit service; the documented local SQLite configuration is intended for single-host deployments.
+
+**Limitations:** The 64 KiB request cap is a Flask-wide limit. The limiter counts validly shaped prediction attempts before inference, including attempts that later fail inference or persistence. Rate-limit guarantees assume all workers for an installation share the same SQLite database.
+
+---
+
+## [2026-11-29] Task: Phase 4 — Versioned REST API
+
+**Objective:** Add a production-minded JSON API at `/api/v1/` while retaining the existing Flask web routes, session authentication, prediction/model pipeline, persistence layers, reports, and frontend.
+
+**Implementation:**
+- Added `routes/api/` with separate prediction, history, analytics, and model route modules, registered as nested Flask Blueprints under `/api/v1/`.
+- Reused the existing signed Flask session, `PredictionService`, prediction repository, and SQL-backed history service. No second auth scheme or dependency was added.
+- Required authentication across API endpoints. The prediction POST additionally requires a session-bound CSRF token fetched from `GET /api/v1/csrf-token`; this protects the cookie-authenticated state change.
+- `POST /api/v1/predict` accepts only JSON objects with exactly 30 numeric JSON values, rejects bools, strings, null, extras, missing values, non-finite and negative measurements through strict endpoint and existing service validation, then persists via the existing repository and responds 201.
+- History supports `page`, `per_page` (maximum 100), diagnosis, and ISO date filters. Detail and list responses are owner-scoped, return 404 for inaccessible IDs, and omit internal user IDs, recipient addresses, and raw measurements.
+- Analytics delegates to SQL aggregations in the existing history service and converts confidence to the API's documented percentage unit.
+- Metadata and evaluation endpoints read the model metadata and evaluation report artifacts at request time, expose an allowlist of relevant fields, and return safe 503 responses for unavailable or malformed artifacts.
+- Added routing-time HTTP error normalization for API 404/405 responses while retaining standard web error responses elsewhere. Updated README endpoint, authentication/CSRF, pagination, example request, error, and test documentation.
+
+**Testing:** Added API tests for prediction validation and persistence, unauthenticated and CSRF behavior, service/model/database failures, pagination and filters, empty history, owner isolation, analytics scoping and failures, metadata/metrics artifacts, and JSON 404/405 errors. All API database fixtures use temporary SQLite files.
+
+**Verification:** Targeted API tests completed with **21 passed**. Final `python -m pytest -q` completed with **50 passed** and six deprecation warnings from Python/third-party dependencies. `git diff --check` reported no whitespace errors (only the repository's LF-to-CRLF advisory). All API tests use temporary databases. No frontend files were changed.
+
+**Database test-safety note:** A one-off routing smoke check initially used Flask's default database path and triggered its normal additive initializer. A read-only check confirmed the newly present prediction tables had zero rows; those two empty tables were removed immediately, leaving the pre-existing account tables untouched. Subsequent and final test runs used only temporary databases.
+
+**Limitations:** API authentication depends on the existing browser session/cookie login flow; there is no standalone API login or token system. Prediction confidence is exposed as a percentage, while underlying stored confidence and internal history-service aggregates remain the model probability scale. Model metrics describe the existing single historical WDBC evaluation and are not clinical validation.
+
+---
+
 ## [2026-11-29] Task: Phase 3 — SQLite prediction history and analytics
 
 **Objective:** Add SQLite-backed prediction history, feature storage, user-scoped retrieval, reports, and analytics while preserving the established Flask authentication and frontend architecture.

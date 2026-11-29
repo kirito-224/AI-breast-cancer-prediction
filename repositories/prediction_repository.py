@@ -73,10 +73,18 @@ def create_prediction(
         ).fetchone()[0]
         if feature_count != len(DIAGNOSTIC_FEATURES):
             raise PredictionRepositoryError("Prediction must persist exactly 30 diagnostic measurements.")
-
-    record = get_prediction_by_id(prediction_id, user_id, db_path=db_path)
-    if record is None:
-        raise PredictionRepositoryError("Saved prediction could not be retrieved.")
+        # Read from this transaction before commit. A post-commit second
+        # connection could fail after the insert succeeded and make callers
+        # report a false failure that prompts a duplicate retry.
+        row = execute_query(
+            conn,
+            """SELECT id, user_id, diagnosis, confidence, model_version, created_at, recipient_email
+               FROM predictions WHERE id = ? AND user_id = ?""",
+            (prediction_id, user_id),
+        ).fetchone()
+        if row is None:
+            raise PredictionRepositoryError("Saved prediction could not be retrieved in its transaction.")
+        record = dict(row)
     return record
 
 

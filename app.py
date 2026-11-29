@@ -21,6 +21,7 @@ import secrets
 import time
 import logging
 from pathlib import Path
+from werkzeug.exceptions import HTTPException
 from services.prediction_service import (
     DIAGNOSTIC_FEATURES,
     ModelLoadError,
@@ -31,6 +32,7 @@ from services.prediction_service import (
 from database import db as database
 from repositories import prediction_repository
 from services import history_service
+from routes.api import api_v1, handle_http_error
 
 app = Flask(__name__, template_folder='templates')
 logger = logging.getLogger(__name__)
@@ -42,6 +44,9 @@ app.config.update(
     SESSION_COOKIE_HTTPONLY=True,
     SESSION_COOKIE_SAMESITE='Lax',
     SESSION_COOKIE_SECURE=os.environ.get('SESSION_COOKIE_SECURE', 'false').lower() == 'true',
+    MAX_CONTENT_LENGTH=64 * 1024,
+    API_PREDICT_RATE_LIMIT=10,
+    API_PREDICT_RATE_WINDOW_SECONDS=60,
 )
 
 MAIL_SENDER = os.environ.get('MAIL_SENDER', '')
@@ -79,6 +84,27 @@ except (OSError, ValueError):
     _model_name = 'model'
 _model_hash = hashlib.sha256(prediction_service.model_path.read_bytes()).hexdigest()[:12]
 PREDICTION_MODEL_VERSION = f'{_model_name}:{_model_hash}'
+app.extensions['prediction_service'] = prediction_service
+app.extensions['prediction_model_version'] = PREDICTION_MODEL_VERSION
+app.register_blueprint(api_v1)
+
+
+@app.errorhandler(HTTPException)
+def handle_api_routing_error(exc):
+    # Flask cannot associate routing-time 404/405 errors with a blueprint when
+    # no endpoint matched, so normalize those only under the API prefix.
+    if request.path == '/api/v1' or request.path.startswith('/api/v1/'):
+        return handle_http_error(exc)
+    return exc.get_response()
+
+
+@app.after_request
+def prevent_api_response_caching(response):
+    # Covers Flask-generated OPTIONS and routing-time error responses as well
+    # as responses created through the common JSON helper.
+    if request.path == '/api/v1' or request.path.startswith('/api/v1/'):
+        response.headers['Cache-Control'] = 'private, no-store'
+    return response
 
 # Authentication Helper Functions
 def is_valid_email(email):

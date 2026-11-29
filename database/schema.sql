@@ -39,3 +39,10 @@ CREATE TABLE IF NOT EXISTS prediction_features (
     FOREIGN KEY (prediction_id) REFERENCES predictions (id) ON DELETE CASCADE,
     UNIQUE (prediction_id, feature_name)
 );
+
+CREATE TABLE IF NOT EXISTS api_rate_limits (
+    user_id INTEGER PRIMARY KEY,
+    window_started_at INTEGER NOT NULL,
+    request_count INTEGER NOT NULL CHECK (request_count >= 0),
+    FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+);

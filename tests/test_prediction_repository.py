@@ -1,3 +1,5 @@
+import sqlite3
+
 import pytest
 
 from database import db
@@ -41,4 +43,32 @@ def test_owner_scoping_and_cascade_delete(database_path):
     assert repo.delete_prediction(prediction_id, 1, database_path) is True
     assert repo.get_total_prediction_count(1, database_path) == 0
     with db.connection(database_path) as conn:
+        assert conn.execute("SELECT COUNT(*) FROM prediction_features").fetchone()[0] == 0
+
+
+def test_create_prediction_does_not_depend_on_post_commit_lookup(database_path, monkeypatch):
+    def fail_lookup(*args, **kwargs):
+        raise AssertionError("post-commit lookup must not occur")
+
+    monkeypatch.setattr(repo, "get_prediction_by_id", fail_lookup)
+    prediction = repo.create_prediction(1, "M", 0.9, sample_features(), db_path=database_path)
+    assert prediction["diagnosis"] == "M"
+    with db.connection(database_path) as conn:
+        assert conn.execute("SELECT COUNT(*) FROM predictions WHERE user_id=1").fetchone()[0] == 1
+        assert conn.execute(
+            "SELECT COUNT(*) FROM prediction_features WHERE prediction_id=?", (prediction["id"],)
+        ).fetchone()[0] == 30
+
+
+def test_feature_insert_failure_rolls_back_prediction_and_feature_rows(database_path):
+    with db.transaction(database_path) as conn:
+        conn.execute(
+            """CREATE TRIGGER reject_one_feature BEFORE INSERT ON prediction_features
+               WHEN NEW.feature_name = 'area_mean'
+               BEGIN SELECT RAISE(ABORT, 'injected feature insert failure'); END"""
+        )
+    with pytest.raises(sqlite3.IntegrityError, match="injected feature insert failure"):
+        repo.create_prediction(1, "M", 0.9, sample_features(), db_path=database_path)
+    with db.connection(database_path) as conn:
+        assert conn.execute("SELECT COUNT(*) FROM predictions").fetchone()[0] == 0
         assert conn.execute("SELECT COUNT(*) FROM prediction_features").fetchone()[0] == 0

@@ -103,6 +103,46 @@ Each successful prediction is stored atomically with its diagnosis, model versio
 
 The session stores the latest prediction ID only. Names, age, gender, contact number, blood group, and diagnostic measurements are not stored in the session. To preserve the existing email-report action without changing the frontend, a valid optional report recipient address is stored with that prediction; it is excluded from history and PDF report data. Database files and credentials are excluded from version control. Tests create isolated temporary databases and do not use the local account database.
 
+## Phase 4: versioned REST API
+
+The JSON API is mounted separately from the existing web routes under `/api/v1/`. It reuses the current signed Flask session, prediction service, repository, and history service; it does not add JWT or another account system. Sign in through the existing application login and send the session cookie with API requests. All API endpoints require authentication. Because the session uses cookies, `POST /api/v1/predict` also requires a CSRF token: first call `GET /api/v1/csrf-token` with the authenticated cookie, then send its token in `X-CSRF-Token`.
+
+### Endpoints
+
+| Method | Endpoint | Purpose |
+| --- | --- | --- |
+| `GET` | `/api/v1/csrf-token` | Issue/read the API CSRF token for the signed-in session. |
+| `POST` | `/api/v1/predict` | Validate all 30 diagnostic features, run inference, and save a prediction. Returns HTTP 201. |
+| `GET` | `/api/v1/predictions` | List the signed-in user's history. |
+| `GET` | `/api/v1/predictions/{id}` | Retrieve an owned prediction summary. |
+| `GET` | `/api/v1/analytics` | Retrieve user-scoped SQL aggregates. |
+| `GET` | `/api/v1/model/metadata` | Read public model metadata from `models/model_metadata.json`. |
+| `GET` | `/api/v1/model/metrics` | Read evaluation results from `reports/evaluation_report.json`. |
+
+Prediction accepts JSON with exactly these feature names (all values must be finite, non-negative numbers):
+
+```json
+{"radius_mean": 14.0, "texture_mean": 20.0, "perimeter_mean": 90.0, "area_mean": 600.0, "smoothness_mean": 0.1, "compactness_mean": 0.1, "concavity_mean": 0.1, "concave_points_mean": 0.05, "symmetry_mean": 0.18, "fractal_dimension_mean": 0.06, "radius_se": 0.3, "texture_se": 1.0, "perimeter_se": 2.0, "area_se": 20.0, "smoothness_se": 0.01, "compactness_se": 0.02, "concavity_se": 0.03, "concave_points_se": 0.01, "symmetry_se": 0.02, "fractal_dimension_se": 0.003, "radius_worst": 16.0, "texture_worst": 25.0, "perimeter_worst": 105.0, "area_worst": 800.0, "smoothness_worst": 0.13, "compactness_worst": 0.2, "concavity_worst": 0.25, "concave_points_worst": 0.1, "symmetry_worst": 0.25, "fractal_dimension_worst": 0.08}
+```
+
+Example cookie and CSRF flow (the feature values above are illustrative input, not patient records):
+
+```powershell
+curl -c cookies.txt -b cookies.txt -X POST http://127.0.0.1:5000/login -d "email=YOUR_EMAIL&password=YOUR_PASSWORD"
+curl -c cookies.txt -b cookies.txt http://127.0.0.1:5000/api/v1/csrf-token
+curl -b cookies.txt -H "Content-Type: application/json" -H "X-CSRF-Token: TOKEN_FROM_PREVIOUS_RESPONSE" -d '{"radius_mean":14.0, "texture_mean":20.0, "perimeter_mean":90.0, "area_mean":600.0, "smoothness_mean":0.1, "compactness_mean":0.1, "concavity_mean":0.1, "concave_points_mean":0.05, "symmetry_mean":0.18, "fractal_dimension_mean":0.06, "radius_se":0.3, "texture_se":1.0, "perimeter_se":2.0, "area_se":20.0, "smoothness_se":0.01, "compactness_se":0.02, "concavity_se":0.03, "concave_points_se":0.01, "symmetry_se":0.02, "fractal_dimension_se":0.003, "radius_worst":16.0, "texture_worst":25.0, "perimeter_worst":105.0, "area_worst":800.0, "smoothness_worst":0.13, "compactness_worst":0.2, "concavity_worst":0.25, "concave_points_worst":0.1, "symmetry_worst":0.25, "fractal_dimension_worst":0.08}' http://127.0.0.1:5000/api/v1/predict
+```
+
+Prediction responses expose diagnosis `B` or `M` and confidence as a percentage converted from the service's existing 0–1 probability. They do not include submitted measurements. History pagination uses `page` (default `1`, maximum `10,000`) and `per_page` (default `20`, maximum `100`); optional filters are `diagnosis=B|M`, `date_from=YYYY-MM-DD`, and `date_to=YYYY-MM-DD`. History and analytics are always scoped to the authenticated user. API error bodies use `{"success":false,"error":{"code":"...","message":"..."}}`; typical status codes are 400 for invalid parameters, 401 for no session, 403 for a missing/invalid CSRF token, 404 for absent or unowned predictions, 413 for oversized requests, 415 for non-JSON prediction requests, 422 for invalid feature data, 429 for the prediction rate limit, and 500/503 for safe generic service/artifact failures.
+
+API responses use `Cache-Control: private, no-store`. Flask limits request bodies to 64 KiB; the prediction endpoint needs substantially less for 30 measurements. Prediction requests are limited to 10 valid requests per authenticated user per 60-second fixed window (`API_PREDICT_RATE_LIMIT` and `API_PREDICT_RATE_WINDOW_SECONDS`). This limit applies only to `POST /api/v1/predict`, not the legacy HTML `/predict` route. The limiter uses the additive `api_rate_limits` SQLite table and serializes quota updates in a transaction, so workers sharing the same SQLite file share the limit. No Flask-Limiter dependency is used. This setup is for a single-host SQLite deployment; multi-host deployments need a shared transactional database or central rate-limit store. Analytics defaults to the most recent 365 days and rejects requested ranges over 366 days.
+
+Run API and regression tests with:
+
+```powershell
+python -m pytest -q
+```
+
 ## Project structure
 
 ```text
@@ -116,9 +156,17 @@ reports/
   confusion_matrix.png
   evaluation_report.json
   roc_curve.png
+routes/
+  api/
+    analytics.py
+    history.py
+    model.py
+    prediction.py
+    responses.py
 app.py
 train_model.py
 services/
+  api_rate_limiter.py
   history_service.py
   prediction_service.py
 database/
