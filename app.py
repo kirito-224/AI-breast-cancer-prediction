@@ -1,6 +1,4 @@
 from flask import Flask, request, render_template, make_response, session, url_for, redirect, jsonify
-import pickle
-import numpy as np
 import io
 from reportlab.pdfgen import canvas
 from reportlab.lib.pagesizes import letter
@@ -18,10 +16,30 @@ from email.mime.text import MIMEText
 from email.mime.application import MIMEApplication
 import secrets
 import time
-import pandas as pd
+import logging
+from pathlib import Path
+from services.prediction_service import (
+    DIAGNOSTIC_FEATURES,
+    ModelLoadError,
+    PredictionError,
+    PredictionInputError,
+    PredictionService,
+)
 
 app = Flask(__name__, template_folder='templates')
-app.secret_key = os.urandom(24)  # For session management
+logger = logging.getLogger(__name__)
+app.secret_key = os.environ.get('SECRET_KEY') or secrets.token_hex(32)
+app.config.update(
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SAMESITE='Lax',
+    SESSION_COOKIE_SECURE=os.environ.get('SESSION_COOKIE_SECURE', 'false').lower() == 'true',
+)
+
+MAIL_SENDER = os.environ.get('MAIL_SENDER', '')
+MAIL_PASSWORD = os.environ.get('MAIL_PASSWORD', '')
+MAIL_SENDER_NAME = os.environ.get('MAIL_SENDER_NAME', 'Breast Cancer Predictor')
+MAIL_SERVER = os.environ.get('MAIL_SERVER', 'smtp.gmail.com')
+MAIL_PORT = int(os.environ.get('MAIL_PORT', '587'))
 
 # Initialize database
 def init_db():
@@ -56,13 +74,7 @@ def init_db():
 # Create database if it doesn't exist
 init_db()
 
-# Load the model
-with open('model.pkl', 'rb') as file:
-    model = pickle.load(file)
-    
-# Get the feature names from the model
-feature_names = model.feature_names_in_ if hasattr(model, 'feature_names_in_') else None
-print("Model loaded successfully!")
+prediction_service = PredictionService(Path(__file__).with_name('model.pkl'))
 
 # Authentication Helper Functions
 def is_valid_email(email):
@@ -134,19 +146,16 @@ def send_reset_email(email, token):
     if not user:
         return False
     
-    # Email configuration
-    sender_email = "automatedbreastcancer001@gmail.com"
-    sender_password = "fcmv suxo cuks igfg"  # App password
-    sender_name = "Breast Cancer Predictor"
-    smtp_server = "smtp.gmail.com"
-    smtp_port = 587
+    if not MAIL_SENDER or not MAIL_PASSWORD:
+        logger.warning("Password reset email is not configured.")
+        return False
     
     # Create reset link
-    reset_link = f"http://{request.host}/reset-password?token={token}"
+    reset_link = url_for('reset_password', token=token, _external=True)
     
     # Prepare email
     message = MIMEMultipart()
-    message['From'] = f"{sender_name} <{sender_email}>"
+    message['From'] = f"{MAIL_SENDER_NAME} <{MAIL_SENDER}>"
     message['To'] = email
     message['Subject'] = "Password Reset Request - Breast Cancer Predictor"
     
@@ -178,17 +187,15 @@ def send_reset_email(email, token):
     # Send email
     try:
         # Connect to SMTP server and send email
-        with smtplib.SMTP(smtp_server, smtp_port) as server:
+        with smtplib.SMTP(MAIL_SERVER, MAIL_PORT) as server:
             server.starttls()
-            server.login(sender_email, sender_password)
+            server.login(MAIL_SENDER, MAIL_PASSWORD)
             server.send_message(message)
         
-        # Log successful email
-        print(f"Password reset email sent successfully to {email}")
         return True
         
-    except Exception as e:
-        print(f"SMTP Error: {str(e)}")
+    except Exception:
+        logger.error("Password reset email delivery failed.")
         return False
 
 # Routes
@@ -365,7 +372,49 @@ def tool():
 @app.route('/predict', methods=['POST'])
 @login_required
 def predict():
-    # Get patient details
+    session.pop('prediction', None)
+    session.pop('visualization_data', None)
+    form_data = request.form.to_dict()
+    diagnostic_input = {name: request.form.get(name) for name in DIAGNOSTIC_FEATURES}
+
+    try:
+        prediction_result = prediction_service.predict(diagnostic_input)
+    except PredictionInputError as exc:
+        return render_template(
+            'index.html',
+            warning_message=str(exc),
+            form_data=form_data,
+            user_name=session.get('user_name'),
+            user_role=session.get('user_role'),
+            patient_name=request.form.get('patient_name'),
+            patient_age=request.form.get('patient_age'),
+            patient_gender=request.form.get('patient_gender'),
+            patient_contact=request.form.get('patient_contact'),
+            patient_blood=request.form.get('patient_blood'),
+            patient_email=request.form.get('patient_email'),
+        ), 400
+    except ModelLoadError:
+        logger.exception("Prediction model is unavailable.")
+        return render_template(
+            'index.html',
+            warning_message="Prediction is temporarily unavailable because the model could not be loaded.",
+            form_data=form_data,
+            user_name=session.get('user_name'),
+            user_role=session.get('user_role'),
+        ), 503
+    except PredictionError:
+        logger.exception("Prediction failed while processing validated diagnostic input.")
+        return render_template(
+            'index.html',
+            warning_message="The model could not process this input. Please review the measurements and try again.",
+            form_data=form_data,
+            user_name=session.get('user_name'),
+            user_role=session.get('user_role'),
+        ), 500
+
+    result = "Malignant (M)" if prediction_result['predicted_class'] == 'M' else "Benign (B)"
+    confidence = prediction_result['confidence']
+    features = prediction_result['features']
     patient_details = {
         'name': request.form.get('patient_name'),
         'age': request.form.get('patient_age'),
@@ -374,164 +423,39 @@ def predict():
         'blood_group': request.form.get('patient_blood'),
         'email': request.form.get('patient_email')
     }
-    
-    # Safe function to get form values with defaults
-    def get_form_float(field_name, default=0.0):
-        value = request.form.get(field_name)
-        if value is None or value == '':
-            return default
-        try:
-            return float(value)
-        except (ValueError, TypeError):
-            print(f"Warning: Could not convert {field_name}='{value}' to float, using default {default}")
-            return default
-    
-    # Get feature values from the form with safety checks
-    features = [
-        get_form_float('radius_mean'),
-        get_form_float('texture_mean'),
-        get_form_float('perimeter_mean'),
-        get_form_float('area_mean'),
-        get_form_float('smoothness_mean'),
-        get_form_float('compactness_mean'),
-        get_form_float('concavity_mean'),
-        get_form_float('concave_points_mean'),
-        get_form_float('symmetry_mean'),
-        get_form_float('fractal_dimension_mean'),
-        get_form_float('radius_se'),
-        get_form_float('texture_se'),
-        get_form_float('perimeter_se'),
-        get_form_float('area_se'),
-        get_form_float('smoothness_se'),
-        get_form_float('compactness_se'),
-        get_form_float('concavity_se'),
-        get_form_float('concave_points_se'),
-        get_form_float('symmetry_se'),
-        get_form_float('fractal_dimension_se'),
-        get_form_float('radius_worst'),
-        get_form_float('texture_worst'),
-        get_form_float('perimeter_worst'),
-        get_form_float('area_worst'),
-        get_form_float('smoothness_worst'),
-        get_form_float('compactness_worst'),
-        get_form_float('concavity_worst'),
-        get_form_float('concave_points_worst'),
-        get_form_float('symmetry_worst'),
-        get_form_float('fractal_dimension_worst')
-    ]
 
-    # Check if all values are zero or very close to zero
-    all_zeros = all(abs(val) < 0.0001 for val in features)
-    key_fields_present = False
-    
-    # Check if key diagnostic fields have values
-    key_diagnostic_fields = [
-        get_form_float('radius_worst'),
-        get_form_float('area_worst'),
-        get_form_float('perimeter_worst'),
-        get_form_float('concave_points_mean'),
-        get_form_float('concavity_worst'),
-        get_form_float('compactness_worst'),
-        get_form_float('texture_worst')
-    ]
-    
-    key_fields_present = any(val > 0.001 for val in key_diagnostic_fields)
-    
-    # Add 0 for the ID feature since it's in the model but not used for prediction
-    final_features = [0] + features  # Add a placeholder for the 'id' column
-    
-    # Make prediction with feature names to avoid warnings
-    if feature_names is not None:
-        # Convert to pandas DataFrame with feature names
-        input_df = pd.DataFrame([final_features], columns=feature_names)
-        prediction = model.predict(input_df)
-        probability = model.predict_proba(input_df)
-    else:
-        # Fall back to original method
-        prediction = model.predict([final_features])
-        probability = model.predict_proba([final_features])
-    
-    # Determine result
-    result = "Malignant (M)" if prediction[0] == 'M' else "Benign (B)"
-    
-    # Adjust confidence calculation for more realistic values
-    if all_zeros or not key_fields_present:
-        # If all values are zero or key fields are missing, set very low confidence
-        # Default to benign prediction with very low confidence when no data
-        result = "Benign (B) - Insufficient Data"
-        confidence = 0.50  # Set to 50% to indicate high uncertainty
-        warning_message = "Warning: Insufficient data provided. Prediction may not be reliable."
-    else:
-        # Normal confidence calculation with adjustments
-        if prediction[0] == 'M':
-            raw_confidence = probability[0][1]
-            
-            # Apply a more realistic confidence scaling for malignant predictions
-            if raw_confidence > 0.95:
-                # Map extremely high confidences (0.95-1.00) to a range of 0.90-0.94
-                confidence = 0.90 + (raw_confidence - 0.95) * (0.04 / 0.05)
-            elif raw_confidence > 0.85:
-                # Slightly reduce high confidence values
-                confidence = raw_confidence - 0.03
-            else:
-                # Keep moderate confidence values as they are
-                confidence = raw_confidence
-        else:
-            # For benign predictions, adjust confidence to be more realistic too
-            raw_confidence = probability[0][0]
-            if raw_confidence > 0.98:
-                # Cap extremely high benign confidences at 98%
-                confidence = 0.98
-            elif raw_confidence > 0.90:
-                # Slightly reduce very high confidences
-                confidence = 0.90 + (raw_confidence - 0.90) * 0.8
-            else:
-                # Keep moderate confidence values as they are
-                confidence = raw_confidence
-        
-        warning_message = None
-    
-    # Store prediction results and patient details in session for PDF generation
     session['prediction'] = {
         'result': result,
         'confidence': f'{confidence:.2%}',
+        'probabilities': prediction_result['probabilities'],
         'patient': patient_details,
-        'features': features,
+        'features': list(features.values()),
         'timestamp': datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-        'doctor': session.get('user_name')  # Add the doctor's name who made the prediction
+        'doctor': session.get('user_name')
     }
-    
-    # Store key feature values for visualization
-    visualization_data = {
-        'radius_worst': get_form_float('radius_worst'),
-        'area_worst': get_form_float('area_worst'),
-        'perimeter_worst': get_form_float('perimeter_worst'),
-        'concave_points_mean': get_form_float('concave_points_mean'),
-        'concavity_worst': get_form_float('concavity_worst'),
-        'compactness_worst': get_form_float('compactness_worst'),
-        'texture_worst': get_form_float('texture_worst'),
-        'area_mean': get_form_float('area_mean')
-    }
-    
+
+    visualization_data = {name: features[name] for name in (
+        'radius_worst', 'area_worst', 'perimeter_worst', 'concave_points_mean',
+        'concavity_worst', 'compactness_worst', 'texture_worst', 'area_mean'
+    )}
     session['visualization_data'] = visualization_data
-    
-    # Pass all the form data back to the template to preserve input values
-    form_data = request.form.to_dict()
-    
-    return render_template('index.html', 
-                          prediction_text=f'Breast Cancer Prediction: {result}',
-                          confidence=f'Confidence: {confidence:.2%}',
-                          warning_message=warning_message,
-                          patient_name=patient_details['name'],
-                          patient_age=patient_details['age'],
-                          patient_gender=patient_details['gender'],
-                          patient_contact=patient_details['contact'],
-                          patient_blood=patient_details['blood_group'],
-                          patient_email=patient_details['email'],
-                          user_name=session.get('user_name'),
-                          user_role=session.get('user_role'),
-                          form_data=form_data,  # Pass all form data back to template
-                          visualization_data=visualization_data)  # Pass visualization data
+
+    return render_template(
+        'index.html',
+        prediction_text=f'Breast Cancer Prediction: {result}',
+        confidence=f'Confidence: {confidence:.2%}',
+        warning_message=None,
+        patient_name=patient_details['name'],
+        patient_age=patient_details['age'],
+        patient_gender=patient_details['gender'],
+        patient_contact=patient_details['contact'],
+        patient_blood=patient_details['blood_group'],
+        patient_email=patient_details['email'],
+        user_name=session.get('user_name'),
+        user_role=session.get('user_role'),
+        form_data=form_data,
+        visualization_data=visualization_data,
+    )
 
 @app.route('/generate_pdf')
 @login_required
@@ -664,19 +588,16 @@ def send_email_report():
         # Generate PDF
         try:
             pdf_data = generate_pdf_data()
-        except Exception as e:
-            return jsonify({"success": False, "message": f"Failed to generate PDF: {str(e)}"}), 500
+        except Exception:
+            logger.error("Report PDF generation failed.")
+            return jsonify({"success": False, "message": "Failed to generate the report PDF."}), 500
         
-        # Real email configuration
-        sender_email = "automatedbreastcancer001@gmail.com"
-        sender_password = "fcmv suxo cuks igfg"  # App password
-        sender_name = "Breast Cancer Predictor"
-        smtp_server = "smtp.gmail.com"
-        smtp_port = 587
+        if not MAIL_SENDER or not MAIL_PASSWORD:
+            return jsonify({"success": False, "message": "Email delivery is not configured on this server."}), 503
         
         # Prepare email
         message = MIMEMultipart()
-        message['From'] = f"{sender_name} <{sender_email}>"
+        message['From'] = f"{MAIL_SENDER_NAME} <{MAIL_SENDER}>"
         message['To'] = patient_email
         message['Subject'] = f"Breast Cancer Prediction Report - {patient_name}"
         
@@ -714,26 +635,24 @@ def send_email_report():
         # Send email
         try:
             # Connect to SMTP server and send email
-            with smtplib.SMTP(smtp_server, smtp_port) as server:
+            with smtplib.SMTP(MAIL_SERVER, MAIL_PORT) as server:
                 server.starttls()
-                server.login(sender_email, sender_password)
+                server.login(MAIL_SENDER, MAIL_PASSWORD)
                 server.send_message(message)
             
             # Log successful email
-            print(f"Email sent successfully to {patient_email}")
-            
             # Return success response
             return jsonify({
                 "success": True, 
                 "message": f"Report sent to {patient_email} successfully"
             }), 200
             
-        except Exception as e:
-            print(f"SMTP Error: {str(e)}")
-            return jsonify({"success": False, "message": f"Failed to send email: {str(e)}"}), 500
+        except Exception:
+            logger.error("Report email delivery failed.")
+            return jsonify({"success": False, "message": "Failed to send the report email."}), 500
             
-    except Exception as e:
-        print(f"Email error: {str(e)}")
+    except Exception:
+        logger.error("Report email request failed.")
         return jsonify({"success": False, "message": "An error occurred while sending the email. Please try again."}), 500
 
 def generate_pdf_data():

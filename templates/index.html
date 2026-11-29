@@ -223,31 +223,30 @@
                     </div>
                 
                 <!-- Hidden fields with default values for the remaining required features -->
-                <input type="hidden" id="texture_mean" name="texture_mean" value="{{ form_data.texture_mean if form_data else '16.89' }}">
-                <input type="hidden" id="perimeter_mean" name="perimeter_mean" value="{{ form_data.perimeter_mean if form_data else '92.58' }}">
-                <input type="hidden" id="smoothness_mean" name="smoothness_mean" value="{{ form_data.smoothness_mean if form_data else '0.1' }}">
-                <input type="hidden" id="compactness_mean" name="compactness_mean" value="{{ form_data.compactness_mean if form_data else '0.1' }}">
-                <input type="hidden" id="concavity_mean" name="concavity_mean" value="{{ form_data.concavity_mean if form_data else '0.09' }}">
-                <input type="hidden" id="symmetry_mean" name="symmetry_mean" value="{{ form_data.symmetry_mean if form_data else '0.18' }}">
-                <input type="hidden" id="fractal_dimension_mean" name="fractal_dimension_mean" value="{{ form_data.fractal_dimension_mean if form_data else '0.063' }}">
-                <input type="hidden" id="radius_mean" name="radius_mean" value="{{ form_data.radius_mean if form_data else '14.5' }}">
-                
-                <input type="hidden" id="radius_se" name="radius_se" value="{{ form_data.radius_se if form_data else '0.4' }}">
-                <input type="hidden" id="texture_se" name="texture_se" value="{{ form_data.texture_se if form_data else '0.9' }}">
-                <input type="hidden" id="perimeter_se" name="perimeter_se" value="{{ form_data.perimeter_se if form_data else '2.9' }}">
-                <input type="hidden" id="area_se" name="area_se" value="{{ form_data.area_se if form_data else '22.6' }}">
-                <input type="hidden" id="smoothness_se" name="smoothness_se" value="{{ form_data.smoothness_se if form_data else '0.007' }}">
-                <input type="hidden" id="concave_points_se" name="concave_points_se" value="{{ form_data.concave_points_se if form_data else '0.012' }}">
-                <input type="hidden" id="symmetry_se" name="symmetry_se" value="{{ form_data.symmetry_se if form_data else '0.021' }}">
-                <input type="hidden" id="fractal_dimension_se" name="fractal_dimension_se" value="{{ form_data.fractal_dimension_se if form_data else '0.004' }}">
-                
-                <input type="hidden" id="smoothness_worst" name="smoothness_worst" value="{{ form_data.smoothness_worst if form_data else '0.14' }}">
-                <input type="hidden" id="concave_points_worst" name="concave_points_worst" value="{{ form_data.concave_points_worst if form_data else '0.14' }}">
-                <input type="hidden" id="symmetry_worst" name="symmetry_worst" value="{{ form_data.symmetry_worst if form_data else '0.3' }}">
-                <input type="hidden" id="fractal_dimension_worst" name="fractal_dimension_worst" value="{{ form_data.fractal_dimension_worst if form_data else '0.1' }}">
-                <input type="hidden" id="smoothness_se" name="smoothness_se" value="{{ form_data.smoothness_se if form_data else '0.007' }}">
-                <input type="hidden" id="compactness_se" name="compactness_se" value="{{ form_data.compactness_se if form_data else '0.025' }}">
-                <input type="hidden" id="concavity_se" name="concavity_se" value="{{ form_data.concavity_se if form_data else '0.032' }}">
+                <input type="hidden" id="texture_mean" name="texture_mean" value="{{ form_data.texture_mean if form_data else '' }}">
+                <input type="hidden" id="perimeter_mean" name="perimeter_mean" value="{{ form_data.perimeter_mean if form_data else '' }}">
+                <input type="hidden" id="smoothness_mean" name="smoothness_mean" value="{{ form_data.smoothness_mean if form_data else '' }}">
+                <input type="hidden" id="compactness_mean" name="compactness_mean" value="{{ form_data.compactness_mean if form_data else '' }}">
+                <input type="hidden" id="concavity_mean" name="concavity_mean" value="{{ form_data.concavity_mean if form_data else '' }}">
+                <input type="hidden" id="symmetry_mean" name="symmetry_mean" value="{{ form_data.symmetry_mean if form_data else '' }}">
+                <input type="hidden" id="fractal_dimension_mean" name="fractal_dimension_mean" value="{{ form_data.fractal_dimension_mean if form_data else '' }}">
+                <input type="hidden" id="radius_mean" name="radius_mean" value="{{ form_data.radius_mean if form_data else '' }}">
+
+                <input type="hidden" id="radius_se" name="radius_se" value="{{ form_data.radius_se if form_data else '' }}">
+                <input type="hidden" id="texture_se" name="texture_se" value="{{ form_data.texture_se if form_data else '' }}">
+                <input type="hidden" id="perimeter_se" name="perimeter_se" value="{{ form_data.perimeter_se if form_data else '' }}">
+                <input type="hidden" id="area_se" name="area_se" value="{{ form_data.area_se if form_data else '' }}">
+                <input type="hidden" id="smoothness_se" name="smoothness_se" value="{{ form_data.smoothness_se if form_data else '' }}">
+                <input type="hidden" id="concave_points_se" name="concave_points_se" value="{{ form_data.concave_points_se if form_data else '' }}">
+                <input type="hidden" id="symmetry_se" name="symmetry_se" value="{{ form_data.symmetry_se if form_data else '' }}">
+                <input type="hidden" id="fractal_dimension_se" name="fractal_dimension_se" value="{{ form_data.fractal_dimension_se if form_data else '' }}">
+
+                <input type="hidden" id="smoothness_worst" name="smoothness_worst" value="{{ form_data.smoothness_worst if form_data else '' }}">
+                <input type="hidden" id="concave_points_worst" name="concave_points_worst" value="{{ form_data.concave_points_worst if form_data else '' }}">
+                <input type="hidden" id="symmetry_worst" name="symmetry_worst" value="{{ form_data.symmetry_worst if form_data else '' }}">
+                <input type="hidden" id="fractal_dimension_worst" name="fractal_dimension_worst" value="{{ form_data.fractal_dimension_worst if form_data else '' }}">
+                <input type="hidden" id="compactness_se" name="compactness_se" value="{{ form_data.compactness_se if form_data else '' }}">
+                <input type="hidden" id="concavity_se" name="concavity_se" value="{{ form_data.concavity_se if form_data else '' }}">
                 </div>
             
             <div class="form-row submit-row">
@@ -432,8 +431,6 @@
             document.getElementById('compactness_worst').value = '0.66';
             document.getElementById('area_mean').value = '1058';
             
-            // Set other relevant fields to make prediction work
-            setDefaultValuesForOtherFields();
         });
         
         // Fill form with sample data - Moderately Malignant
@@ -448,8 +445,6 @@
             document.getElementById('compactness_worst').value = '0.36'; 
             document.getElementById('area_mean').value = '735';
             
-            // Set other relevant fields to make prediction work
-            setDefaultValuesForOtherFields();
         });
         
         // Fill form with sample data - Borderline Case
@@ -487,79 +482,7 @@
             document.getElementById('compactness_worst').value = '0.05';
             document.getElementById('area_mean').value = '273';
             
-            // Set other relevant fields to make prediction work
-            setDefaultValuesForOtherFields();
         });
-
-        // Function to set default values for other fields not covered by sample data
-        function setDefaultValuesForOtherFields() {
-            // Set reasonable defaults for fields not specified in sample data
-            // These values won't significantly impact prediction but ensure the form is complete
-            
-            // Mean features (if not already set)
-            if (!document.getElementById('radius_mean').value)
-                document.getElementById('radius_mean').value = '14.5';
-            if (!document.getElementById('texture_mean').value)
-                document.getElementById('texture_mean').value = '19.8';
-            if (!document.getElementById('perimeter_mean').value)
-                document.getElementById('perimeter_mean').value = '92.58';
-            if (!document.getElementById('smoothness_mean').value)
-                document.getElementById('smoothness_mean').value = '0.096';
-            if (!document.getElementById('compactness_mean').value)
-                document.getElementById('compactness_mean').value = '0.104';
-            if (!document.getElementById('concavity_mean').value)
-                document.getElementById('concavity_mean').value = '0.088';
-            if (!document.getElementById('symmetry_mean').value)
-                document.getElementById('symmetry_mean').value = '0.181';
-            if (!document.getElementById('fractal_dimension_mean').value)
-                document.getElementById('fractal_dimension_mean').value = '0.063';
-            
-            // SE features
-            if (!document.getElementById('radius_se').value)
-                document.getElementById('radius_se').value = '0.433';
-            if (!document.getElementById('texture_se').value)
-                document.getElementById('texture_se').value = '1.169';
-            if (!document.getElementById('perimeter_se').value)
-                document.getElementById('perimeter_se').value = '2.873';
-            if (!document.getElementById('area_se').value)
-                document.getElementById('area_se').value = '22.38';
-            if (!document.getElementById('smoothness_se').value)
-                document.getElementById('smoothness_se').value = '0.007';
-            if (!document.getElementById('compactness_se').value)
-                document.getElementById('compactness_se').value = '0.025';
-            if (!document.getElementById('concavity_se').value)
-                document.getElementById('concavity_se').value = '0.031';
-            if (!document.getElementById('concave_points_se').value)
-                document.getElementById('concave_points_se').value = '0.011';
-            if (!document.getElementById('symmetry_se').value)
-                document.getElementById('symmetry_se').value = '0.02';
-            if (!document.getElementById('fractal_dimension_se').value)
-                document.getElementById('fractal_dimension_se').value = '0.003';
-            
-            // Worst features (if not already set)
-            if (!document.getElementById('smoothness_worst').value)
-                document.getElementById('smoothness_worst').value = '0.132';
-            if (!document.getElementById('concave_points_worst').value)
-                document.getElementById('concave_points_worst').value = '0.107';
-            if (!document.getElementById('symmetry_worst').value)
-                document.getElementById('symmetry_worst').value = '0.291';
-            if (!document.getElementById('fractal_dimension_worst').value)
-                document.getElementById('fractal_dimension_worst').value = '0.083';
-            
-            // Set patient fields with some default values
-            if (!document.getElementById('patient_name').value)
-                document.getElementById('patient_name').value = 'Sample Patient';
-            if (!document.getElementById('patient_age').value)
-                document.getElementById('patient_age').value = '45';
-            if (!document.getElementById('patient_gender').value)
-                document.getElementById('patient_gender').value = 'Female';
-            if (!document.getElementById('patient_contact').value)
-                document.getElementById('patient_contact').value = '555-123-4567';
-            if (!document.getElementById('patient_blood').value)
-                document.getElementById('patient_blood').value = 'O+';
-            if (!document.getElementById('patient_email').value)
-                document.getElementById('patient_email').value = 'sample@example.com';
-        }
 
         // Navigation scroll effect
         window.addEventListener('scroll', function() {
