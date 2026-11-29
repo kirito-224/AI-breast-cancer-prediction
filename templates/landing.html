@@ -29,9 +29,7 @@
                     <i class="fas fa-caret-down"></i>
                 </a>
                 <div class="dropdown-menu">
-                    <a href="/profile"><i class="fas fa-id-card"></i> Profile</a>
-                    <a href="/tool"><i class="fas fa-microscope"></i> Prediction Tool</a>
-                    <a href="/logout"><i class="fas fa-sign-out-alt"></i> Logout</a>
+                    {% include '_authenticated_nav_links.html' %}
                 </div>
                 {% else %}
                 <a href="#" class="auth-btn">
@@ -222,7 +220,13 @@
                         <li><a href="#how-it-works"><i class="fas fa-angle-right"></i> How It Works</a></li>
                         {% if user_name %}
                         <li><a href="/tool"><i class="fas fa-angle-right"></i> Prediction Tool</a></li>
-                        <li><a href="/logout"><i class="fas fa-angle-right"></i> Logout</a></li>
+                        <li><a href="/history"><i class="fas fa-angle-right"></i> Prediction History</a></li>
+                        <li><a href="/assistant"><i class="fas fa-angle-right"></i> AI Assistant</a></li>
+                        <li><a href="/profile"><i class="fas fa-angle-right"></i> Profile</a></li>
+                        <li><form action="/logout" method="post" class="footer-logout-form">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <button type="submit"><i class="fas fa-angle-right"></i> Logout</button>
+                        </form></li>
                         {% else %}
                         <li><a href="/login"><i class="fas fa-angle-right"></i> Login</a></li>
                         <li><a href="/signup"><i class="fas fa-angle-right"></i> Sign Up</a></li>
@@ -472,4 +476,4 @@
         });
     </script>
 </body>
-</html> 
+</html>

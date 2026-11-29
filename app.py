@@ -1,4 +1,5 @@
 from flask import Flask, request, render_template, make_response, session, url_for, redirect, jsonify
+from flask_wtf.csrf import CSRFProtect
 import io
 from reportlab.pdfgen import canvas
 from reportlab.lib.pagesizes import letter
@@ -21,6 +22,7 @@ import secrets
 import time
 import logging
 from pathlib import Path
+from urllib.parse import urlsplit
 from werkzeug.exceptions import HTTPException
 from dotenv import load_dotenv
 from services.prediction_service import (
@@ -33,6 +35,7 @@ from services.prediction_service import (
 from database import db as database
 from repositories import prediction_repository
 from services import history_service
+from services.example_data_service import load_wdbc_example
 from routes.api import api_v1, handle_http_error
 from services.ai.ai_service import AIService
 from services.ai.base_provider import ProviderConfigurationError
@@ -41,22 +44,53 @@ from services.ai.rag.retriever import EducationalRetriever
 
 load_dotenv(Path(__file__).with_name('.env'))
 
+
+def _env_bool(name, default=False):
+    value = os.environ.get(name)
+    if value is None:
+        return default
+    return value.strip().lower() in {'1', 'true', 'yes', 'on'}
+
+
+APP_ENV = os.environ.get('APP_ENV', 'development').strip().lower()
+if APP_ENV not in {'development', 'testing', 'production'}:
+    raise RuntimeError('APP_ENV must be development, testing, or production.')
+configured_secret = os.environ.get('SECRET_KEY')
+if APP_ENV == 'production' and not configured_secret:
+    raise RuntimeError('SECRET_KEY must be configured when APP_ENV=production.')
+
 app = Flask(__name__, template_folder='templates')
 logger = logging.getLogger(__name__)
 app.config['DATABASE'] = os.environ.get(
     'APP_DATABASE_PATH', str(Path(__file__).with_name('users.db'))
 )
-app.secret_key = os.environ.get('SECRET_KEY') or secrets.token_hex(32)
+app.secret_key = configured_secret or secrets.token_hex(32)
 app.config.update(
+    ENVIRONMENT=APP_ENV,
+    DEBUG=(APP_ENV != 'production' and _env_bool('FLASK_DEBUG', default=(APP_ENV == 'development'))),
     SESSION_COOKIE_HTTPONLY=True,
     SESSION_COOKIE_SAMESITE='Lax',
-    SESSION_COOKIE_SECURE=os.environ.get('SESSION_COOKIE_SECURE', 'false').lower() == 'true',
+    SESSION_COOKIE_SECURE=_env_bool('SESSION_COOKIE_SECURE', default=(APP_ENV == 'production')),
     MAX_CONTENT_LENGTH=64 * 1024,
+    MAX_FORM_MEMORY_SIZE=64 * 1024,
+    MAX_FORM_PARTS=100,
+    WTF_CSRF_CHECK_DEFAULT=False,
     API_PREDICT_RATE_LIMIT=10,
     API_PREDICT_RATE_WINDOW_SECONDS=60,
     API_AI_RATE_LIMIT=5,
     API_AI_RATE_WINDOW_SECONDS=60,
 )
+csrf = CSRFProtect(app)
+
+
+@app.before_request
+def enforce_web_form_csrf():
+    # The versioned JSON API performs its own token check in the API blueprint.
+    if request.path == '/api/v1' or request.path.startswith('/api/v1/'):
+        return None
+    if not app.config.get('WTF_CSRF_ENABLED', True):
+        return None
+    csrf.protect()
 
 MAIL_SENDER = os.environ.get('MAIL_SENDER', '')
 MAIL_PASSWORD = os.environ.get('MAIL_PASSWORD', '')
@@ -104,6 +138,7 @@ except ProviderConfigurationError:
     logger.warning('Generative AI provider configuration is unavailable.')
     _ai_provider = None
 app.extensions['ai_service'] = AIService(_ai_retriever, _ai_provider)
+csrf.exempt(api_v1)  # API endpoints use their existing session-bound X-CSRF-Token check.
 app.register_blueprint(api_v1)
 
 
@@ -147,6 +182,14 @@ def login_required(view):
         return view(**kwargs)
     wrapped_view.__name__ = view.__name__
     return wrapped_view
+
+
+def _safe_local_redirect(target):
+    """Accept only same-site absolute paths for post-login navigation."""
+    if not isinstance(target, str) or not target.startswith('/') or target.startswith('//') or '\\' in target:
+        return False
+    parsed = urlsplit(target)
+    return not parsed.scheme and not parsed.netloc and not any(ord(char) < 32 for char in target)
 
 # Password Reset Functions
 def generate_reset_token(user_id):
@@ -316,14 +359,14 @@ def login():
             session.permanent = True  # Will expire after 31 days by default
         
         next_url = request.args.get('next')
-        if next_url:
+        if _safe_local_redirect(next_url):
             return redirect(next_url)
         return redirect(url_for('tool'))
     
     success = request.args.get('success')
     return render_template('login.html', success=success)
 
-@app.route('/logout')
+@app.route('/logout', methods=['POST'])
 def logout():
     session.clear()
     return redirect(url_for('home'))
@@ -403,7 +446,36 @@ def reset_password():
 def tool():
     return render_template('index.html', 
                           user_name=session.get('user_name'),
-                          user_role=session.get('user_role'))
+                          user_role=session.get('user_role'),
+                          example_features=_wdbc_example_features())
+
+
+@app.route('/assistant')
+@login_required
+def assistant_page():
+    return render_template(
+        'assistant.html',
+        user_name=session.get('user_name'),
+        user_role=session.get('user_role'),
+    )
+
+
+@app.route('/history')
+@login_required
+def prediction_history_page():
+    return render_template(
+        'history.html',
+        user_name=session.get('user_name'),
+        user_role=session.get('user_role'),
+    )
+
+
+def _wdbc_example_features():
+    try:
+        return load_wdbc_example()
+    except (OSError, ValueError):
+        logger.exception("Bundled WDBC demo example is unavailable.")
+        return None
 
 @app.route('/predict', methods=['POST'])
 @login_required
@@ -411,6 +483,7 @@ def predict():
     session.pop('last_prediction_id', None)
     form_data = request.form.to_dict()
     diagnostic_input = {name: request.form.get(name) for name in DIAGNOSTIC_FEATURES}
+    example_features = _wdbc_example_features()
 
     try:
         prediction_result = prediction_service.predict(diagnostic_input)
@@ -424,18 +497,21 @@ def predict():
             patient_contact=request.form.get('patient_contact'),
             patient_blood=request.form.get('patient_blood'),
             patient_email=request.form.get('patient_email'),
+            example_features=example_features,
         ), 400
     except ModelLoadError:
         logger.exception("Prediction model is unavailable.")
         return render_template(
             'index.html', warning_message="Prediction is temporarily unavailable because the model could not be loaded.",
             form_data=form_data, user_name=session.get('user_name'), user_role=session.get('user_role'),
+            example_features=example_features,
         ), 503
     except PredictionError:
         logger.exception("Prediction failed while processing validated diagnostic input.")
         return render_template(
             'index.html', warning_message="The model could not process this input. Please review the measurements and try again.",
             form_data=form_data, user_name=session.get('user_name'), user_role=session.get('user_role'),
+            example_features=example_features,
         ), 500
 
     predicted_class = prediction_result['predicted_class']
@@ -466,6 +542,7 @@ def predict():
             patient_contact=request.form.get('patient_contact'),
             patient_blood=request.form.get('patient_blood'),
             patient_email=request.form.get('patient_email'),
+            example_features=example_features,
         ), 500
 
     prediction_id = int(saved_prediction['id'])
@@ -491,6 +568,7 @@ def predict():
         form_data=form_data,
         visualization_data=visualization_data,
         prediction_id=prediction_id,
+        example_features=example_features,
     ))
     response.headers['X-Prediction-ID'] = str(prediction_id)
     return response
@@ -723,4 +801,4 @@ def profile():
 
 if __name__ == '__main__':
     init_db()
-    app.run(debug=True)
+    app.run(debug=app.config['DEBUG'])

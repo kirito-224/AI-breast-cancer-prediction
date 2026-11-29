@@ -224,6 +224,12 @@ nav ul li a:hover:after {
     border: 1px solid rgba(0,0,0,0.03);
 }
 
+.account-dropdown:focus-within .dropdown-menu {
+    opacity: 1;
+    visibility: visible;
+    transform: translateY(0);
+}
+
 .dropdown-menu a {
     color: var(--text-color);
     padding: 0.7rem 1.2rem;
@@ -233,6 +239,29 @@ nav ul li a:hover:after {
     transition: all 0.2s;
     border-left: 3px solid transparent;
 }
+
+.dropdown-menu .logout-form { margin: 0; }
+.dropdown-menu .logout-form button {
+    color: var(--text-color);
+    padding: 0.7rem 1.2rem;
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 0.8rem;
+    background: transparent;
+    border: 0;
+    border-left: 3px solid transparent;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+.dropdown-menu .logout-form button:hover {
+    background-color: var(--light-bg);
+    color: var(--primary-color);
+    padding-left: 1.4rem;
+    border-left-color: var(--primary-color);
+}
+.dropdown-menu .logout-form button i { width: 18px; color: var(--primary-color); }
 
 .dropdown-menu a:hover {
     background-color: var(--light-bg);
@@ -844,6 +873,25 @@ footer {
     align-items: center;
     padding: 3px 0;
 }
+
+.footer-logout-form { margin: 0; }
+.footer-logout-form button {
+    color: rgba(255, 255, 255, 0.8);
+    transition: all 0.3s;
+    display: flex;
+    align-items: center;
+    padding: 3px 0;
+    background: none;
+    border: 0;
+    font: inherit;
+    cursor: pointer;
+}
+.footer-logout-form button i {
+    margin-right: 8px;
+    font-size: 0.8rem;
+    color: var(--accent-color);
+}
+.footer-logout-form button:hover { color: white; transform: translateX(5px); }
 
 .footer-links ul li a i {
     margin-right: 8px;
@@ -1486,4 +1534,4 @@ footer {
         word-wrap: break-word;
         max-width: 220px;
     }
-} 
+}

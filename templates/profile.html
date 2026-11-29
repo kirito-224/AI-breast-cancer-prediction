@@ -72,9 +72,7 @@
                                 <i class="fas fa-caret-down"></i>
                             </a>
                             <div class="dropdown-menu">
-                                <a href="/profile"><i class="fas fa-id-card"></i> Profile</a>
-                                <a href="/tool"><i class="fas fa-microscope"></i> Prediction Tool</a>
-                                <a href="/logout"><i class="fas fa-sign-out-alt"></i> Logout</a>
+                                {% include '_authenticated_nav_links.html' %}
                             </div>
                         </div>
                     </li>
@@ -135,6 +133,7 @@
                 <!-- Account Information Tab -->
                 <div class="tab-content active" id="account-tab">
                     <form action="/profile" method="post" id="account-form">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                         <div class="form-group">
                             <h3><i class="fas fa-user"></i> Personal Information</h3>
                             <div class="form-row">
@@ -165,6 +164,7 @@
                 <!-- Password & Security Tab -->
                 <div class="tab-content" id="security-tab">
                     <form action="/profile" method="post" id="security-form">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                         <!-- Keep the name and email fields but hidden -->
                         <input type="hidden" name="name" value="{{ user_name }}">
                         <input type="hidden" name="email" value="{{ user_email }}">
@@ -327,4 +327,4 @@
         setupPasswordToggle('toggleConfirmPassword', 'confirm_password');
     </script>
 </body>
-</html> 
+</html>

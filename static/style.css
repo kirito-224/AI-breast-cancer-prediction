@@ -260,6 +260,13 @@ h3 {
     transform: translateY(0);
 }
 
+.user-dropdown:focus-within .dropdown-menu,
+.account-dropdown:focus-within .dropdown-menu {
+    opacity: 1;
+    visibility: visible;
+    transform: translateY(0);
+}
+
 .dropdown-menu {
     position: absolute;
     top: 120%;
@@ -288,6 +295,30 @@ h3 {
     border-left: 3px solid transparent;
     font-weight: 500;
 }
+
+.dropdown-menu .logout-form { margin: 0; }
+.dropdown-menu .logout-form button {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    color: var(--dark-color);
+    padding: 14px 20px;
+    background: transparent;
+    border: 0;
+    border-left: 3px solid transparent;
+    font: inherit;
+    font-weight: 500;
+    text-align: left;
+    cursor: pointer;
+}
+.dropdown-menu .logout-form button:hover {
+    background: linear-gradient(to right, rgba(52, 152, 219, 0.05), rgba(52, 152, 219, 0));
+    color: var(--primary-color);
+    padding-left: 24px;
+    border-left-color: var(--primary-color);
+}
+.dropdown-menu .logout-form button i { color: var(--primary-color); width: 18px; }
 
 .dropdown-menu a:not(:last-child) {
     border-bottom: 1px solid rgba(0,0,0,0.03);
@@ -340,6 +371,58 @@ h3 {
     flex-wrap: wrap;
     gap: 1.5rem;
     margin-bottom: 1.8rem;
+}
+
+.diagnostic-section {
+    min-width: 0;
+    margin: 1.5rem 0 0;
+    padding: 1rem;
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius);
+}
+
+.diagnostic-section legend {
+    padding: 0 0.5rem;
+    font-weight: 600;
+    color: var(--heading-color);
+}
+
+.measurement-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+    gap: 1rem 1.5rem;
+}
+
+.measurement-grid .form-field {
+    min-width: 0;
+}
+
+.example-data-control {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem;
+    margin: 1rem 0 0.5rem;
+}
+
+.example-data-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.7rem 1rem;
+    border: 1px solid var(--primary-color);
+    border-radius: var(--radius);
+    background: white;
+    color: var(--primary-color);
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.example-data-btn:hover,
+.example-data-btn:focus-visible {
+    background: var(--primary-color);
+    color: white;
 }
 
 .form-field {
@@ -569,107 +652,6 @@ h3 {
     font-style: italic;
 }
 
-/* Sample Data Buttons */
-.sample-data {
-    margin: 30px 0;
-    padding: 20px;
-    background-color: #f8f9fa;
-    border-radius: 8px;
-    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.05);
-}
-
-.sample-data h4 {
-    font-size: 18px;
-    margin-bottom: 15px;
-    color: var(--heading-color);
-    border-bottom: 2px solid var(--primary-light);
-    padding-bottom: 8px;
-}
-
-.sample-description {
-    margin-bottom: 15px;
-    font-style: italic;
-    color: var(--text-color-muted);
-}
-
-.sample-malignant, .sample-benign, .sample-borderline {
-    font-size: 13px;
-    margin-bottom: 10px;
-    padding: 8px 12px;
-    border-radius: 6px;
-    font-family: monospace;
-    line-height: 1.5;
-}
-
-.sample-malignant {
-    background-color: rgba(244, 67, 54, 0.1);
-    border-left: 3px solid #F44336;
-}
-
-.sample-benign {
-    background-color: rgba(76, 175, 80, 0.1);
-    border-left: 3px solid #4CAF50;
-}
-
-.sample-borderline {
-    background-color: rgba(255, 152, 0, 0.1);
-    border-left: 3px solid #FF9800;
-}
-
-.sample-btns {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 10px;
-    margin-top: 20px;
-}
-
-.fill-btn {
-    padding: 8px 14px;
-    background-color: #fff;
-    border: 1px solid #ddd;
-    border-radius: 4px;
-    cursor: pointer;
-    transition: all 0.2s ease;
-    font-size: 14px;
-    font-weight: 500;
-    display: flex;
-    align-items: center;
-}
-
-.fill-btn i {
-    margin-right: 6px;
-}
-
-.strongly-malignant-btn, .moderately-malignant-btn {
-    border-color: #F44336;
-    color: #F44336;
-}
-
-.strongly-malignant-btn:hover, .moderately-malignant-btn:hover {
-    background-color: #F44336;
-    color: white;
-}
-
-.strongly-benign-btn, .moderately-benign-btn {
-    border-color: #4CAF50;
-    color: #4CAF50;
-}
-
-.strongly-benign-btn:hover, .moderately-benign-btn:hover {
-    background-color: #4CAF50;
-    color: white;
-}
-
-.borderline-btn {
-    border-color: #FF9800;
-    color: #FF9800;
-}
-
-.borderline-btn:hover {
-    background-color: #FF9800;
-    color: white;
-}
-
 /* Disabled Button Styles */
 button:disabled {
     opacity: 0.7;
@@ -790,12 +772,8 @@ button:disabled {
         justify-content: center;
     }
     
-    .sample-data {
-        padding: 1.5rem;
-    }
-    
-    .fill-btn {
-        width: 100%;
+    .measurement-grid {
+        grid-template-columns: 1fr;
     }
     
     .dropdown-menu {

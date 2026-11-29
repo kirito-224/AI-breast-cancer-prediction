@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="csrf-token" content="{{ csrf_token() }}">
+    <title>Prediction History | Automated Breast Cancer Predictor</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Poppins:wght@500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='workspace.css') }}">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css">
+    <script src="{{ url_for('static', filename='history.js') }}" defer></script>
+</head>
+<body>
+    <nav class="top-nav" aria-label="Main navigation">
+        <div class="nav-container">
+            <div class="nav-logo"><a href="/"><i class="fas fa-heartbeat" aria-hidden="true"></i> Automated Breast Cancer Predictor</a></div>
+            <div class="user-info">
+                <div class="user-dropdown">
+                    <a href="#" class="user-btn" aria-label="Open navigation" aria-haspopup="true">
+                        <i class="fas fa-user-md" aria-hidden="true"></i>
+                        <span>{% if user_role == "Doctor" %}Dr. {% endif %}{{ user_name }}</span>
+                        <i class="fas fa-caret-down" aria-hidden="true"></i>
+                    </a>
+                    <div class="dropdown-menu" id="app-navigation">{% include '_authenticated_nav_links.html' %}</div>
+                </div>
+            </div>
+        </div>
+    </nav>
+
+    <main class="workspace-page history-page">
+        <header class="page-heading">
+            <div>
+                <p class="page-kicker">YOUR SAVED RECORDS</p>
+                <h1>Prediction History</h1>
+                <p class="page-intro">Review predictions saved to your account. Only records belonging to your signed-in account are shown.</p>
+            </div>
+            <a class="secondary-action" href="/tool"><i class="fas fa-plus" aria-hidden="true"></i> New prediction</a>
+        </header>
+
+        <section class="history-panel" aria-label="Saved predictions">
+            <div class="history-toolbar">
+                <div><h2>Saved predictions</h2><p id="history-count" class="history-count" aria-live="polite">Loading your records…</p></div>
+                <div class="filter-control">
+                    <label for="diagnosis-filter">Diagnosis</label>
+                    <select id="diagnosis-filter" name="diagnosis">
+                        <option value="">All results</option>
+                        <option value="B">Benign</option>
+                        <option value="M">Malignant</option>
+                    </select>
+                </div>
+            </div>
+            <div id="history-error" class="inline-error" role="alert" hidden></div>
+            <div id="history-loading" class="history-loading" role="status"><span class="loading-dots" aria-hidden="true"></span> Loading prediction history…</div>
+            <div id="history-empty" class="history-empty" hidden>
+                <div class="empty-symbol" aria-hidden="true"><i class="fas fa-folder-open"></i></div>
+                <h3>No saved predictions yet</h3>
+                <p>When you complete a prediction while signed in, it will appear here.</p>
+                <a class="primary-action" href="/tool">Go to prediction form <i class="fas fa-arrow-right" aria-hidden="true"></i></a>
+            </div>
+            <div id="history-no-filter-results" class="history-empty" hidden>
+                <h3>No results match this filter</h3>
+                <p>Choose another diagnosis filter to see more records.</p>
+            </div>
+            <div id="history-list" class="history-list" aria-live="polite"></div>
+            <nav id="history-pagination" class="pagination" aria-label="Prediction history pages" hidden>
+                <button id="history-previous" class="pagination-button" type="button"><i class="fas fa-arrow-left" aria-hidden="true"></i> Previous</button>
+                <span id="history-page-label" aria-live="polite"></span>
+                <button id="history-next" class="pagination-button" type="button">Next <i class="fas fa-arrow-right" aria-hidden="true"></i></button>
+            </nav>
+        </section>
+        <p class="medical-note"><i class="fas fa-lock" aria-hidden="true"></i> History is private to your account. Model confidence is not clinical certainty.</p>
+    </main>
+</body>
+</html>

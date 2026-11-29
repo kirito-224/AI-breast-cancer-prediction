@@ -1,4 +1,5 @@
 import sqlite3
+from html.parser import HTMLParser
 
 import pytest
 from werkzeug.security import generate_password_hash
@@ -19,7 +20,7 @@ def client(tmp_path, monkeypatch):
             ("Test User", "test@example.invalid", generate_password_hash("TestPass123"), "user"),
         )
     old_path = flask_app.app.config.get("DATABASE")
-    flask_app.app.config.update(TESTING=True, DATABASE=str(path))
+    flask_app.app.config.update(TESTING=True, WTF_CSRF_ENABLED=False, DATABASE=str(path))
     flask_app._initialized_database_paths.add(str(path.resolve()))
     monkeypatch.setattr(flask_app, "MAIL_SENDER", "sender@example.invalid")
     monkeypatch.setattr(flask_app, "MAIL_PASSWORD", "test-password")
@@ -37,6 +38,83 @@ def valid_form():
     data = {name: "1.0" for name in DIAGNOSTIC_FEATURES}
     data.update({"patient_name": "", "patient_age": "", "patient_email": ""})
     return data
+
+
+class DiagnosticFormParser(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.groups = []
+        self.current_group = None
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if tag == "fieldset" and "diagnostic-section" in attrs.get("class", "").split():
+            self.current_group = []
+        elif tag == "input" and self.current_group is not None and attrs.get("name"):
+            self.current_group.append(attrs)
+
+    def handle_endtag(self, tag):
+        if tag == "fieldset" and self.current_group is not None:
+            self.groups.append(self.current_group)
+            self.current_group = None
+
+
+def test_prediction_form_shows_all_measurements_in_service_order(client):
+    from services.prediction_service import DIAGNOSTIC_FEATURES
+
+    response = client.get("/tool")
+    assert response.status_code == 200
+    assert b"Load WDBC demo example" in response.data
+    parser = DiagnosticFormParser()
+    parser.feed(response.get_data(as_text=True))
+
+    expected_groups = [
+        DIAGNOSTIC_FEATURES[:10],
+        DIAGNOSTIC_FEATURES[10:20],
+        DIAGNOSTIC_FEATURES[20:30],
+    ]
+    assert len(parser.groups) == 3
+    assert [[field["name"] for field in group] for group in parser.groups] == [list(group) for group in expected_groups]
+    for group in parser.groups:
+        for field in group:
+            assert field["type"] == "number"
+            assert "required" in field
+            assert field["min"] == "0"
+            assert field["step"] == "any"
+            assert field.get("value", "") == ""
+
+
+def test_real_wdbc_demo_example_completes_prediction(client):
+    from services.example_data_service import load_wdbc_example
+
+    example = load_wdbc_example()
+    assert len(example) == 30
+    assert set(example) == set(DIAGNOSTIC_FEATURES)
+
+    response = client.post("/predict", data={
+        **example,
+        "patient_name": "",
+        "patient_age": "",
+        "patient_email": "",
+    })
+
+    assert response.status_code == 200
+    prediction_id = int(response.headers["X-Prediction-ID"])
+    saved_features = prediction_repository.get_prediction_features(
+        prediction_id, 1, client.application.config["DATABASE"]
+    )
+    assert saved_features == {name: float(value) for name, value in example.items()}
+
+
+def test_prediction_route_rejects_a_submission_missing_one_measurement(client):
+    incomplete = valid_form()
+    incomplete.pop("concavity_mean")
+
+    response = client.post("/predict", data=incomplete)
+
+    assert response.status_code == 400
+    assert b"Missing diagnostic measurements" in response.data
+    assert prediction_repository.get_total_prediction_count(1, client.application.config["DATABASE"]) == 0
 
 
 def test_predict_route_rejects_incomplete_diagnostic_input_and_clears_legacy_cookie(client):

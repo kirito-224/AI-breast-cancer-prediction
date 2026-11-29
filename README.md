@@ -38,7 +38,7 @@ On the untouched 114-row holdout, Logistic Regression scored accuracy **0.9737**
 
 All 30 diagnostic values must be supplied as finite, non-negative numbers. Missing, extra, malformed, non-finite, or negative values are rejected; the service does not substitute defaults. The reported confidence is the unchanged `predict_proba()` value for the class predicted by the estimator. It is not a calibrated clinical probability.
 
-The current form exposes only eight measurements; the other inputs are blank hidden fields. Therefore the form returns an incomplete-input error until a later UI phase provides all required measurements. The existing hidden defaults were removed because they created predictions from guessed values.
+The prediction form exposes all 30 measurements in the model's exact order, grouped by mean, standard error, and worst values. Inputs start blank and are required; the optional WDBC demo button loads an actual bundled dataset row rather than fabricated defaults.
 
 ## Setup
 
@@ -48,17 +48,22 @@ cd Automated-Breast-Cancer-Predictor
 python -m pip install -r requirements.txt
 ```
 
-Configure environment variables before running. `SECRET_KEY` should be a persistent, private random value, especially in deployment. SMTP variables are optional:
+Copy `.env.example` to `.env` for local use, then replace placeholders as needed. `.env` is ignored by Git; `.env.example` contains no credentials. For production-like use, set a persistent random `SECRET_KEY`, `APP_ENV=production`, `FLASK_DEBUG=false`, and `SESSION_COOKIE_SECURE=true` in the process environment. The app refuses to start in production mode without `SECRET_KEY`; local development can use an ephemeral key. Debug mode is configurable and defaults on only for the development environment. SMTP and Gemini variables are optional:
 
 | Variable | Required | Purpose |
 | --- | --- | --- |
 | `SECRET_KEY` | Deployment | Stable Flask session signing key. |
+| `APP_ENV` | No | `development`, `testing`, or `production`; defaults to development. |
+| `FLASK_DEBUG` | No | Explicit debug switch (`true`/`false`); defaults to development-only. |
+| `APP_DATABASE_PATH` | No | SQLite database path; defaults to root `users.db`. |
 | `MAIL_SENDER` | Email features | SMTP account address. |
 | `MAIL_PASSWORD` | Email features | SMTP credential or app password. |
 | `MAIL_SERVER` | No | SMTP host; defaults to `smtp.gmail.com`. |
 | `MAIL_PORT` | No | SMTP port; defaults to `587`. |
 | `MAIL_SENDER_NAME` | No | Outgoing display name. |
 | `SESSION_COOKIE_SECURE` | HTTPS deployment | Set to `true` when served over HTTPS. |
+| `GEMINI_API_KEY` | AI features | Private Google AI Studio key; never commit or print it. |
+| `GEMINI_MODEL` | No | Allowed Gemini model name; defaults to the configured free-tier model. |
 
 Example for a local PowerShell session:
 
@@ -69,7 +74,13 @@ $env:MAIL_SENDER = "you@example.com"
 python app.py
 ```
 
-Set a stable `SECRET_KEY` in the hosting provider's environment settings for deployment. Email features report that they are not configured until both mail credentials are provided. Never commit real credentials or a production secret key. `.env` and `.env.local` are excluded by `.gitignore`.
+Set a stable `SECRET_KEY` in the process environment for any persistent deployment. Keep mail and Gemini keys private; email/AI features remain unavailable when their credentials are absent. Never commit real credentials or a production secret key. Production settings are safeguards and documentation only; this project does not include a deployment system.
+
+All HTML POST forms use Flask-WTF session-bound CSRF tokens; JSON API routes retain the existing session-bound `X-CSRF-Token` validation. Logout is a CSRF-protected POST. Session cookies are HTTP-only and `SameSite=Lax`; secure cookies default on in production mode. Login `next` redirects are restricted to local paths. API failures use generic JSON errors without stack traces or database details. API keys are read from environment configuration and are not included in responses.
+
+### Dependency review
+
+The direct requirements keep the existing NumPy, pandas, scikit-learn, Matplotlib, ReportLab, Google Gen AI, and dotenv stack. Flask and Werkzeug were moved to maintained security-patched release lines and Flask-WTF updated for current Flask support; Pillow was updated to a patched release. `dash`, `plotly`, `seaborn`, `email-validator`, and `gunicorn` had no imports or runtime use in this Flask application and were removed from direct requirements. Transitive dependencies remain managed by their parent packages. No broad ML framework upgrade or new infrastructure dependency was introduced.
 
 ## Tests
 
@@ -101,7 +112,18 @@ The application uses SQLite through `database/db.py`; no ORM is used. On the fir
 
 Each successful prediction is stored atomically with its diagnosis, model version, confidence, and exactly 30 ordered diagnostic measurements. User ownership is enforced on history and report retrieval. Prediction features cascade only when their prediction is deleted; user deletion is restricted while prediction records exist. History filters, pagination, and summary analytics are scoped to the authenticated user.
 
-The session stores the latest prediction ID only. Names, age, gender, contact number, blood group, and diagnostic measurements are not stored in the session. To preserve the existing email-report action without changing the frontend, a valid optional report recipient address is stored with that prediction; it is excluded from history and PDF report data. Database files and credentials are excluded from version control. Tests create isolated temporary databases and do not use the local account database.
+The session stores the latest prediction ID only. Names, age, gender, contact number, blood group, and diagnostic measurements are not stored in the session. To preserve the existing email-report action, a valid optional report recipient address is stored with that prediction; it is excluded from history and PDF report data. Database files and credentials are excluded from version control. Tests create isolated temporary databases and do not use the local account database.
+
+### Local database backup and restore
+
+The helpers in `database/backup.py` use SQLite's consistent backup API (including WAL content), verify the copied database with `PRAGMA integrity_check`, and publish through a temporary file. From the project root:
+
+```powershell
+python -c "from database.backup import backup_database; backup_database('users.db', 'backups/users-before-change.db')"
+python -c "from database.backup import restore_database; restore_database('backups/users-before-change.db', 'users-restored.db')"
+```
+
+Restore to a new path first, verify it, and then configure `APP_DATABASE_PATH` to use it. To replace an existing destination deliberately, stop the application, preserve that destination separately, and call `restore_database(..., overwrite=True)`. The helper never modifies the configured project database unless it is explicitly chosen as the destination. SQLite is appropriate for this single-host academic application; concurrent writes are serialized and SQLite files should not be shared across network hosts. No migration framework is used: schema initialization creates missing objects and applies guarded additive changes. Back up before schema changes and validate migrations against a temporary copy first.
 
 ## Phase 4: versioned REST API
 
@@ -183,7 +205,13 @@ tests/
   test_training.py
 model.pkl  # original backup; not used for app inference
 templates/
+  _authenticated_nav_links.html
+  assistant.html
+  history.html
 static/
+  assistant.js
+  history.js
+  workspace.css
 ```
 
 ## Phase 5: educational AI and local RAG
@@ -199,7 +227,7 @@ As with other API POST requests, first obtain `/api/v1/csrf-token` and send its 
 
 ### Gemini configuration and free-tier limits
 
-Install the dependencies and copy `.env.example` to a local `.env`, then set `GEMINI_API_KEY` from a Google AI Studio project that is not connected to paid billing. `GEMINI_MODEL` defaults to `gemini-4-hydrogen`; the provider rejects models outside this explicit free-tier allowlist and never falls back to another model or enables billing. Missing configuration, timeouts, provider quota errors, and invalid model output return safe JSON errors. No Gemini requests are made by automated tests.
+Install the dependencies and set `GEMINI_API_KEY` in local `.env` or the process environment, using a Google AI Studio project that is not connected to paid billing. `GEMINI_MODEL` defaults to the configured allowlisted model; the provider rejects models outside its explicit allowlist and never falls back to another model or enables billing. Missing configuration, timeouts, provider quota errors, and invalid model output return safe JSON errors. No Gemini requests are made by automated tests.
 
 Google's current free-tier terms state that submitted content may be used to improve its products. Therefore the application does not send prediction IDs, account identity, email addresses, feature measurements, or stored medical records to Gemini. The explainer sends only the predicted class, stored classifier confidence explicitly labeled as model confidence, model name, selected aggregate evaluation metrics, and limitations. The question endpoint accepts short general educational questions only and rejects common identifiers, measurement key/value dumps, and personal-case wording. Do not put personal health information into an AI question. Provider requests are capped at 12,000 prompt characters and 700 output tokens, use a 12-second timeout, and set `store=False`; the free-tier product-improvement terms still apply to content submitted for generation.
 
@@ -208,3 +236,9 @@ Google's current free-tier terms state that submitted content may be used to imp
 The local source set is `services/ai/rag/sources.json`. It contains short educational notes and source metadata for the National Cancer Institute, American Cancer Society, and WHO, with direct source URLs. Text is normalized, split into overlapping chunks, represented by local TF-IDF with latent semantic analysis (LSA), and ranked by cosine similarity in an in-process vector store. No embedding API, paid vector database, external crawl, or medical-record ingestion is used. If local retrieval has no relevant evidence, the service returns a no-evidence response without calling Gemini. The response validator enforces an exact schema and source-ID allowlist; URLs in responses come only from the local source metadata. A fixed server-controlled disclaimer and professional-evaluation guidance are included.
 
 The AI is educational and experimental. It cannot diagnose, rule out disease, recommend treatment, or establish clinical certainty. The existing prediction service, trained model, database records, web routes, HTML, CSS, PDF, and email behavior are unchanged. The new API route is available to existing authenticated clients; no frontend changes were made.
+
+## Phase 7: focused frontend pages
+
+The authenticated app includes a dedicated **AI Assistant** page at `/assistant` and a **Prediction History** page at `/history`. The assistant posts general questions to the existing `/api/v1/ai/ask` endpoint using its session-bound CSRF token; responses are rendered as plain text with links to the backend-allowlisted educational sources. The page handles expired sessions, invalid questions, AI quota responses, unavailable providers, and network failures. Chat content is not retained after the page is closed.
+
+Prediction History requests the current user's paginated records from `/api/v1/predictions` and opens each record through the existing owner-scoped `/api/v1/predictions/{id}` route. Diagnosis filters and pagination are passed to that API. The page does not request or display diagnostic measurements. Both pages use the existing account session and navigation, reuse the project's pink, teal, navy and white styles, and adapt to narrow screens without a frontend framework. The existing 30-feature prediction form and prediction service remain unchanged.

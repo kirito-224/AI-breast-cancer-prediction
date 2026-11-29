@@ -1,0 +1,9 @@
+<a href="/"><i class="fas fa-home" aria-hidden="true"></i> Home</a>
+<a href="/tool"><i class="fas fa-microscope" aria-hidden="true"></i> New Prediction</a>
+<a href="/history"><i class="fas fa-clock-rotate-left" aria-hidden="true"></i> Prediction History</a>
+<a href="/assistant"><i class="fas fa-comment-medical" aria-hidden="true"></i> AI Assistant</a>
+<a href="/profile"><i class="fas fa-id-card" aria-hidden="true"></i> Profile</a>
+<form action="/logout" method="post" class="logout-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button type="submit"><i class="fas fa-sign-out-alt" aria-hidden="true"></i> Logout</button>
+</form>

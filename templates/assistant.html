@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="csrf-token" content="{{ csrf_token() }}">
+    <title>AI Assistant | Automated Breast Cancer Predictor</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Poppins:wght@500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='workspace.css') }}">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css">
+    <script src="{{ url_for('static', filename='assistant.js') }}" defer></script>
+</head>
+<body>
+    <nav class="top-nav" aria-label="Main navigation">
+        <div class="nav-container">
+            <div class="nav-logo"><a href="/"><i class="fas fa-heartbeat" aria-hidden="true"></i> Automated Breast Cancer Predictor</a></div>
+            <div class="user-info">
+                <div class="user-dropdown">
+                    <a href="#" class="user-btn" aria-label="Open navigation" aria-haspopup="true">
+                        <i class="fas fa-user-md" aria-hidden="true"></i>
+                        <span>{% if user_role == "Doctor" %}Dr. {% endif %}{{ user_name }}</span>
+                        <i class="fas fa-caret-down" aria-hidden="true"></i>
+                    </a>
+                    <div class="dropdown-menu" id="app-navigation">{% include '_authenticated_nav_links.html' %}</div>
+                </div>
+            </div>
+        </div>
+    </nav>
+
+    <main class="workspace-page assistant-page">
+        <header class="page-heading">
+            <div>
+                <p class="page-kicker">EDUCATIONAL SUPPORT</p>
+                <h1>AI Assistant</h1>
+                <p class="page-intro">Explore general breast health topics with answers grounded in the project's reviewed educational sources.</p>
+            </div>
+            <span class="service-status"><span aria-hidden="true"></span> Educational use</span>
+        </header>
+
+        <section class="assistant-shell" aria-label="Educational question and answer">
+            <div class="assistant-topline">
+                <div class="assistant-mark" aria-hidden="true"><i class="fas fa-comment-medical"></i></div>
+                <div><h2>Ask a general question</h2><p>Keep questions educational. Do not include personal health details or identifiers.</p></div>
+            </div>
+
+            <div class="suggestion-area" aria-label="Suggested questions">
+                <span>Try asking</span>
+                <div class="suggestion-list">
+                    <button type="button" class="suggestion-chip">What is breast cancer screening?</button>
+                    <button type="button" class="suggestion-chip">What role can a biopsy play?</button>
+                    <button type="button" class="suggestion-chip">What does early detection mean?</button>
+                </div>
+            </div>
+
+            <div id="assistant-thread" class="assistant-thread" aria-live="polite" aria-relevant="additions text">
+                <div id="assistant-empty" class="assistant-empty">
+                    <div class="empty-symbol" aria-hidden="true"><i class="fas fa-book-open"></i></div>
+                    <h3>Start with a topic</h3>
+                    <p>Answers are educational summaries with source links. The assistant cannot assess an individual case.</p>
+                </div>
+            </div>
+
+            <div id="assistant-error" class="inline-error" role="alert" hidden></div>
+            <form id="assistant-form" class="assistant-composer">
+                <label for="assistant-question">Your question</label>
+                <div class="composer-row">
+                    <textarea id="assistant-question" name="question" rows="2" maxlength="600" placeholder="Ask a general breast health question…" required></textarea>
+                    <button id="assistant-send" type="submit" class="primary-action"><span>Send</span><i class="fas fa-arrow-up" aria-hidden="true"></i></button>
+                </div>
+                <div class="composer-meta"><span>Up to 600 characters</span><span id="assistant-loading" class="loading-label" role="status" hidden><span class="loading-dots" aria-hidden="true"></span> Finding an answer…</span></div>
+            </form>
+        </section>
+        <p class="medical-note"><i class="fas fa-circle-info" aria-hidden="true"></i> This educational assistant is not a medical diagnostic tool and does not provide personal medical advice. For health concerns, consult a qualified healthcare professional.</p>
+    </main>
+</body>
+</html>

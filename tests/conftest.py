@@ -17,6 +17,7 @@ def api_client(tmp_path, monkeypatch):
                 (name, email, generate_password_hash("Example123"), "user"),
             )
     monkeypatch.setitem(flask_app.app.config, "TESTING", True)
+    monkeypatch.setitem(flask_app.app.config, "WTF_CSRF_ENABLED", False)
     monkeypatch.setitem(flask_app.app.config, "DATABASE", str(path))
     flask_app._initialized_database_paths.add(str(path.resolve()))
     with flask_app.app.test_client() as client:

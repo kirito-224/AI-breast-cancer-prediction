@@ -42,6 +42,7 @@
             {% endif %}
 
             <form action="/login" method="POST" class="auth-form">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <div class="form-group">
                     <label for="email">Email Address</label>
                     <div class="input-group">
@@ -93,4 +94,4 @@
         });
     </script>
 </body>
-</html> 
+</html>

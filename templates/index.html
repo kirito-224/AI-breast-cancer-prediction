@@ -28,8 +28,7 @@
                         <i class="fas fa-caret-down"></i>
                     </a>
                     <div class="dropdown-menu">
-                        <a href="/profile"><i class="fas fa-id-card"></i> Profile</a>
-                        <a href="/logout"><i class="fas fa-sign-out-alt"></i> Logout</a>
+                        {% include '_authenticated_nav_links.html' %}
                     </div>
                 </div>
                 {% else %}
@@ -116,6 +115,7 @@
         <div id="toast-container"></div>
         
         <form action="/predict" method="post" id="prediction-form">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <!-- Patient Details Section -->
             <div class="form-group patient-details">
                 <h3><i class="fas fa-user-circle"></i> Patient Details</h3>
@@ -167,147 +167,74 @@
             </div>
             
             <div class="form-group">
-                <h3><i class="fas fa-microscope"></i> Key Diagnostic Features</h3>
-                <p class="feature-info">These are the most important features for accurate breast cancer prediction.</p>
-                
-                <div class="form-row">
-                    <div class="form-field">
-                        <label for="radius_worst">Radius (worst):</label>
-                        <input type="number" id="radius_worst" name="radius_worst" step="0.01" value="{{ form_data.radius_worst if form_data else '' }}" required>
-                        <span class="input-tip">Distance from center to perimeter points (in micrometers)</span>
-                    </div>
-                    <div class="form-field">
-                        <label for="area_worst">Area (worst):</label>
-                        <input type="number" id="area_worst" name="area_worst" step="0.01" value="{{ form_data.area_worst if form_data else '' }}" required>
-                        <span class="input-tip">Total area of the cell nucleus (in square micrometers)</span>
-                    </div>
-                    </div>
-                
-                <div class="form-row">
-                    <div class="form-field">
-                        <label for="perimeter_worst">Perimeter (worst):</label>
-                        <input type="number" id="perimeter_worst" name="perimeter_worst" step="0.01" value="{{ form_data.perimeter_worst if form_data else '' }}" required>
-                        <span class="input-tip">Total perimeter of the cell nucleus (in micrometers)</span>
-                    </div>
-                    <div class="form-field">
-                        <label for="concave_points_mean">Concave Points (mean):</label>
-                        <input type="number" id="concave_points_mean" name="concave_points_mean" step="0.000001" value="{{ form_data.concave_points_mean if form_data else '' }}" required>
-                        <span class="input-tip">Number of concave portions of the contour (dimensionless)</span>
-                    </div>
-                    </div>
-                
-                <div class="form-row">
-                    <div class="form-field">
-                        <label for="concavity_worst">Concavity (worst):</label>
-                        <input type="number" id="concavity_worst" name="concavity_worst" step="0.000001" value="{{ form_data.concavity_worst if form_data else '' }}" required>
-                        <span class="input-tip">Severity of concave portions of the contour (dimensionless)</span>
-                    </div>
-                    <div class="form-field">
-                        <label for="compactness_worst">Compactness (worst):</label>
-                        <input type="number" id="compactness_worst" name="compactness_worst" step="0.000001" value="{{ form_data.compactness_worst if form_data else '' }}" required>
-                        <span class="input-tip">Perimeter² / area - 1.0 (dimensionless)</span>
+                <h3><i class="fas fa-microscope"></i> Diagnostic Measurements</h3>
+                <p class="feature-info">Enter all 30 measurements from the source report. No diagnostic values are filled in automatically.</p>
+                {% if example_features %}
+                <div class="example-data-control">
+                    <button type="button" class="example-data-btn" id="load-wdbc-example">
+                        <i class="fas fa-flask"></i> Load WDBC demo example
+                    </button>
+                    <span class="input-tip">Fills all 30 fields from one public dataset row. Review the values before submitting.</span>
                 </div>
+                {% endif %}
+
+                <fieldset class="diagnostic-section">
+                    <legend>Mean measurements</legend>
+                    <div class="measurement-grid">
+                        {% for name, label in [
+                            ('radius_mean', 'Radius'), ('texture_mean', 'Texture'), ('perimeter_mean', 'Perimeter'),
+                            ('area_mean', 'Area'), ('smoothness_mean', 'Smoothness'), ('compactness_mean', 'Compactness'),
+                            ('concavity_mean', 'Concavity'), ('concave_points_mean', 'Concave points'),
+                            ('symmetry_mean', 'Symmetry'), ('fractal_dimension_mean', 'Fractal dimension')
+                        ] %}
+                        <div class="form-field">
+                            <label for="{{ name }}">{{ label }} (mean):</label>
+                            <input type="number" id="{{ name }}" name="{{ name }}" min="0" step="any" inputmode="decimal" value="{{ form_data.get(name, '') if form_data else '' }}" required>
+                        </div>
+                        {% endfor %}
+                    </div>
+                </fieldset>
+
+                <fieldset class="diagnostic-section">
+                    <legend>Standard Error (SE) measurements</legend>
+                    <div class="measurement-grid">
+                        {% for name, label in [
+                            ('radius_se', 'Radius'), ('texture_se', 'Texture'), ('perimeter_se', 'Perimeter'),
+                            ('area_se', 'Area'), ('smoothness_se', 'Smoothness'), ('compactness_se', 'Compactness'),
+                            ('concavity_se', 'Concavity'), ('concave_points_se', 'Concave points'),
+                            ('symmetry_se', 'Symmetry'), ('fractal_dimension_se', 'Fractal dimension')
+                        ] %}
+                        <div class="form-field">
+                            <label for="{{ name }}">{{ label }} (SE):</label>
+                            <input type="number" id="{{ name }}" name="{{ name }}" min="0" step="any" inputmode="decimal" value="{{ form_data.get(name, '') if form_data else '' }}" required>
+                        </div>
+                        {% endfor %}
+                    </div>
+                </fieldset>
+
+                <fieldset class="diagnostic-section">
+                    <legend>Worst measurements</legend>
+                    <div class="measurement-grid">
+                        {% for name, label in [
+                            ('radius_worst', 'Radius'), ('texture_worst', 'Texture'), ('perimeter_worst', 'Perimeter'),
+                            ('area_worst', 'Area'), ('smoothness_worst', 'Smoothness'), ('compactness_worst', 'Compactness'),
+                            ('concavity_worst', 'Concavity'), ('concave_points_worst', 'Concave points'),
+                            ('symmetry_worst', 'Symmetry'), ('fractal_dimension_worst', 'Fractal dimension')
+                        ] %}
+                        <div class="form-field">
+                            <label for="{{ name }}">{{ label }} (worst):</label>
+                            <input type="number" id="{{ name }}" name="{{ name }}" min="0" step="any" inputmode="decimal" value="{{ form_data.get(name, '') if form_data else '' }}" required>
+                        </div>
+                        {% endfor %}
+                    </div>
+                </fieldset>
             </div>
-            
-                <div class="form-row">
-                    <div class="form-field">
-                        <label for="texture_worst">Texture (worst):</label>
-                        <input type="number" id="texture_worst" name="texture_worst" step="0.01" value="{{ form_data.texture_worst if form_data else '' }}" required>
-                        <span class="input-tip">Standard deviation of gray-scale values (dimensionless)</span>
-                    </div>
-                    <div class="form-field">
-                        <label for="area_mean">Area (mean):</label>
-                        <input type="number" id="area_mean" name="area_mean" step="0.01" value="{{ form_data.area_mean if form_data else '' }}" required>
-                        <span class="input-tip">Average area of the cell nucleus (in square micrometers)</span>
-                    </div>
-                    </div>
-                
-                <!-- Hidden fields with default values for the remaining required features -->
-                <input type="hidden" id="texture_mean" name="texture_mean" value="{{ form_data.texture_mean if form_data else '' }}">
-                <input type="hidden" id="perimeter_mean" name="perimeter_mean" value="{{ form_data.perimeter_mean if form_data else '' }}">
-                <input type="hidden" id="smoothness_mean" name="smoothness_mean" value="{{ form_data.smoothness_mean if form_data else '' }}">
-                <input type="hidden" id="compactness_mean" name="compactness_mean" value="{{ form_data.compactness_mean if form_data else '' }}">
-                <input type="hidden" id="concavity_mean" name="concavity_mean" value="{{ form_data.concavity_mean if form_data else '' }}">
-                <input type="hidden" id="symmetry_mean" name="symmetry_mean" value="{{ form_data.symmetry_mean if form_data else '' }}">
-                <input type="hidden" id="fractal_dimension_mean" name="fractal_dimension_mean" value="{{ form_data.fractal_dimension_mean if form_data else '' }}">
-                <input type="hidden" id="radius_mean" name="radius_mean" value="{{ form_data.radius_mean if form_data else '' }}">
-
-                <input type="hidden" id="radius_se" name="radius_se" value="{{ form_data.radius_se if form_data else '' }}">
-                <input type="hidden" id="texture_se" name="texture_se" value="{{ form_data.texture_se if form_data else '' }}">
-                <input type="hidden" id="perimeter_se" name="perimeter_se" value="{{ form_data.perimeter_se if form_data else '' }}">
-                <input type="hidden" id="area_se" name="area_se" value="{{ form_data.area_se if form_data else '' }}">
-                <input type="hidden" id="smoothness_se" name="smoothness_se" value="{{ form_data.smoothness_se if form_data else '' }}">
-                <input type="hidden" id="concave_points_se" name="concave_points_se" value="{{ form_data.concave_points_se if form_data else '' }}">
-                <input type="hidden" id="symmetry_se" name="symmetry_se" value="{{ form_data.symmetry_se if form_data else '' }}">
-                <input type="hidden" id="fractal_dimension_se" name="fractal_dimension_se" value="{{ form_data.fractal_dimension_se if form_data else '' }}">
-
-                <input type="hidden" id="smoothness_worst" name="smoothness_worst" value="{{ form_data.smoothness_worst if form_data else '' }}">
-                <input type="hidden" id="concave_points_worst" name="concave_points_worst" value="{{ form_data.concave_points_worst if form_data else '' }}">
-                <input type="hidden" id="symmetry_worst" name="symmetry_worst" value="{{ form_data.symmetry_worst if form_data else '' }}">
-                <input type="hidden" id="fractal_dimension_worst" name="fractal_dimension_worst" value="{{ form_data.fractal_dimension_worst if form_data else '' }}">
-                <input type="hidden" id="compactness_se" name="compactness_se" value="{{ form_data.compactness_se if form_data else '' }}">
-                <input type="hidden" id="concavity_se" name="concavity_se" value="{{ form_data.concavity_se if form_data else '' }}">
-                </div>
             
             <div class="form-row submit-row">
                 <button type="submit" class="predict-btn"><i class="fas fa-search"></i> Predict</button>
                 <button type="reset" class="reset-btn"><i class="fas fa-redo-alt"></i> Reset</button>
                     </div>
             
-            <!-- Sample Data Section -->
-            <div class="sample-data">
-                <h4>Sample Data for Testing</h4>
-                <p class="sample-description">Click any button below to fill the form with sample data showing different confidence levels</p>
-                
-                <!-- Sample Malignant Data - Strongly Malignant -->
-                <div class="sample-malignant">
-                    <strong>Strongly Malignant Sample:</strong> radius_worst=28.11, texture_worst=39.28, perimeter_worst=188.5, area_worst=2499.0, 
-                    concave_points_mean=0.15, concavity_worst=0.86, compactness_worst=0.66, area_mean=1058
-                    </div>
-                
-                <!-- Sample Malignant Data - Moderately Malignant -->
-                <div class="sample-malignant">
-                    <strong>Moderately Malignant Sample:</strong> radius_worst=19.82, texture_worst=27.6, perimeter_worst=127.8, area_worst=1203, 
-                    concave_points_mean=0.089, concavity_worst=0.43, compactness_worst=0.36, area_mean=735
-                    </div>
-                
-                <!-- Sample Borderline Data -->
-                <div class="sample-borderline">
-                    <strong>Borderline Sample:</strong> radius_worst=16.83, texture_worst=22.04, perimeter_worst=114.2, area_worst=870.8, 
-                    concave_points_mean=0.05, concavity_worst=0.22, compactness_worst=0.18, area_mean=566
-                </div>
-                
-                <!-- Sample Benign Data - Moderately Benign -->
-                <div class="sample-benign">
-                    <strong>Moderately Benign Sample:</strong> radius_worst=13.45, texture_worst=15.7, perimeter_worst=86.7, area_worst=563.0, 
-                    concave_points_mean=0.024, concavity_worst=0.12, compactness_worst=0.1, area_mean=412
-                    </div>
-                
-                <!-- Sample Benign Data - Strongly Benign -->
-                <div class="sample-benign">
-                    <strong>Strongly Benign Sample:</strong> radius_worst=10.9, texture_worst=12.4, perimeter_worst=73.2, area_worst=353.0, 
-                    concave_points_mean=0.009, concavity_worst=0.03, compactness_worst=0.05, area_mean=273
-                    </div>
-                
-                <!-- Sample Buttons -->
-                <div class="sample-btns">
-                    <button type="button" class="fill-btn strongly-malignant-btn" id="stronglyMalignantBtn">
-                        <i class="fas fa-exclamation-circle"></i> Strong Malignant
-                    </button>
-                    <button type="button" class="fill-btn moderately-malignant-btn" id="moderatelyMalignantBtn">
-                        <i class="fas fa-exclamation"></i> Medium Malignant
-                    </button>
-                    <button type="button" class="fill-btn borderline-btn" id="borderlineBtn">
-                        <i class="fas fa-question-circle"></i> Borderline
-                    </button>
-                    <button type="button" class="fill-btn moderately-benign-btn" id="moderatelyBenignBtn">
-                        <i class="fas fa-check"></i> Medium Benign
-                    </button>
-                    <button type="button" class="fill-btn strongly-benign-btn" id="stronglyBenignBtn">
-                        <i class="fas fa-check-circle"></i> Strong Benign
-                    </button>
-                    </div>
-                </div>
         </form>
             </div>
             
@@ -330,6 +257,23 @@
     <script>
         // Initialize visualization data from server - populated by the above script block
         var serverVisualizationData = window.serverVisualizationData || null;
+
+        const wdbcExampleButton = document.getElementById('load-wdbc-example');
+        if (wdbcExampleButton) {
+            {% if example_features is defined and example_features %}
+            const wdbcExample = {{ example_features|tojson }};
+            wdbcExampleButton.addEventListener('click', function() {
+                Object.entries(wdbcExample).forEach(([name, value]) => {
+                    const field = document.getElementById(name);
+                    if (field) {
+                        field.value = value;
+                        field.dispatchEvent(new Event('input', { bubbles: true }));
+                        field.dispatchEvent(new Event('change', { bubbles: true }));
+                    }
+                });
+            });
+            {% endif %}
+        }
 
         // Function to generate PDF
         function generatePDF() {
@@ -355,7 +299,8 @@
             fetch('/send_email_report', {
                 method: 'POST',
                 headers: {
-                    'Content-Type': 'application/json'
+                    'Content-Type': 'application/json',
+                    'X-CSRFToken': document.querySelector('#prediction-form [name="csrf_token"]').value
                 }
             })
             .then(response => {
@@ -419,71 +364,6 @@
             }, 5000);
         }
         
-        // Fill form with sample data - Strongly Malignant
-        document.getElementById('stronglyMalignantBtn').addEventListener('click', function() {
-            // Set values for strongly malignant sample
-            document.getElementById('radius_worst').value = '28.11';
-            document.getElementById('texture_worst').value = '39.28';
-            document.getElementById('perimeter_worst').value = '188.5';
-            document.getElementById('area_worst').value = '2499.0';
-            document.getElementById('concave_points_mean').value = '0.15';
-            document.getElementById('concavity_worst').value = '0.86';
-            document.getElementById('compactness_worst').value = '0.66';
-            document.getElementById('area_mean').value = '1058';
-            
-        });
-        
-        // Fill form with sample data - Moderately Malignant
-        document.getElementById('moderatelyMalignantBtn').addEventListener('click', function() {
-            // Set values for moderately malignant sample
-            document.getElementById('radius_worst').value = '19.82';
-            document.getElementById('texture_worst').value = '27.6';
-            document.getElementById('perimeter_worst').value = '127.8';
-            document.getElementById('area_worst').value = '1203';
-            document.getElementById('concave_points_mean').value = '0.089';
-            document.getElementById('concavity_worst').value = '0.43';
-            document.getElementById('compactness_worst').value = '0.36'; 
-            document.getElementById('area_mean').value = '735';
-            
-        });
-        
-        // Fill form with sample data - Borderline Case
-        document.getElementById('borderlineBtn').addEventListener('click', function() {
-            document.getElementById('radius_worst').value = '16.83';
-            document.getElementById('texture_worst').value = '22.04';
-            document.getElementById('perimeter_worst').value = '114.2';
-            document.getElementById('area_worst').value = '870.8';
-            document.getElementById('concave_points_mean').value = '0.05';
-            document.getElementById('concavity_worst').value = '0.22';
-            document.getElementById('compactness_worst').value = '0.18';
-            document.getElementById('area_mean').value = '566';
-        });
-        
-        // Fill form with sample data - Moderately Benign
-        document.getElementById('moderatelyBenignBtn').addEventListener('click', function() {
-            document.getElementById('radius_worst').value = '13.45';
-            document.getElementById('texture_worst').value = '15.7';
-            document.getElementById('perimeter_worst').value = '86.7';
-            document.getElementById('area_worst').value = '563.0';
-            document.getElementById('concave_points_mean').value = '0.024';
-            document.getElementById('concavity_worst').value = '0.12';
-            document.getElementById('compactness_worst').value = '0.1';
-            document.getElementById('area_mean').value = '412';
-        });
-        
-        // Fill form with sample data - Strongly Benign
-        document.getElementById('stronglyBenignBtn').addEventListener('click', function() {
-            document.getElementById('radius_worst').value = '10.9';
-            document.getElementById('texture_worst').value = '12.4';
-            document.getElementById('perimeter_worst').value = '73.2';
-            document.getElementById('area_worst').value = '353.0';
-            document.getElementById('concave_points_mean').value = '0.009';
-            document.getElementById('concavity_worst').value = '0.03';
-            document.getElementById('compactness_worst').value = '0.05';
-            document.getElementById('area_mean').value = '273';
-            
-        });
-
         // Navigation scroll effect
         window.addEventListener('scroll', function() {
             const nav = document.querySelector('.top-nav');
@@ -1678,83 +1558,10 @@
             const form = document.getElementById('prediction-form');
             form.reset();
             
-            // Clear all input fields explicitly
-            const allInputs = form.querySelectorAll('input, select, textarea');
+            // Clear all user-entered fields without restoring diagnostic defaults.
+            const allInputs = form.querySelectorAll('input:not([type="hidden"]), select, textarea');
             allInputs.forEach(input => {
-                if (input.type === 'hidden') {
-                    // Reset hidden fields to their default values
-                    switch(input.id) {
-                        case 'texture_mean':
-                            input.value = '16.89';
-                            break;
-                        case 'perimeter_mean':
-                            input.value = '92.58';
-                            break;
-                        case 'smoothness_mean':
-                            input.value = '0.1';
-                            break;
-                        case 'compactness_mean':
-                            input.value = '0.1';
-                            break;
-                        case 'concavity_mean':
-                            input.value = '0.09';
-                            break;
-                        case 'symmetry_mean':
-                            input.value = '0.18';
-                            break;
-                        case 'fractal_dimension_mean':
-                            input.value = '0.063';
-                            break;
-                        case 'radius_mean':
-                            input.value = '14.5';
-                            break;
-                        case 'radius_se':
-                            input.value = '0.4';
-                            break;
-                        case 'texture_se':
-                            input.value = '0.9';
-                            break;
-                        case 'perimeter_se':
-                            input.value = '2.9';
-                            break;
-                        case 'area_se':
-                            input.value = '22.6';
-                            break;
-                        case 'smoothness_se':
-                            input.value = '0.007';
-                            break;
-                        case 'concave_points_se':
-                            input.value = '0.012';
-                            break;
-                        case 'symmetry_se':
-                            input.value = '0.021';
-                            break;
-                        case 'fractal_dimension_se':
-                            input.value = '0.004';
-                            break;
-                        case 'smoothness_worst':
-                            input.value = '0.14';
-                            break;
-                        case 'concave_points_worst':
-                            input.value = '0.14';
-                            break;
-                        case 'symmetry_worst':
-                            input.value = '0.3';
-                            break;
-                        case 'fractal_dimension_worst':
-                            input.value = '0.1';
-                            break;
-                        case 'compactness_se':
-                            input.value = '0.025';
-                            break;
-                        case 'concavity_se':
-                            input.value = '0.032';
-                            break;
-                    }
-                } else {
-                    // Clear visible input fields
-                    input.value = '';
-                }
+                input.value = '';
             });
             
             // Clear any existing prediction result
