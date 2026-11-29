@@ -19,7 +19,7 @@ def test_predict_route_rejects_incomplete_diagnostic_input(client):
         session["prediction"] = {"result": "stale"}
         session["visualization_data"] = {"stale": 1}
 
-    response = client.post("/predict", data={"patient_name": "Test Patient"})
+    response = client.post("/predict", data={"patient_name": ""})
 
     assert response.status_code == 400
     assert b"Missing diagnostic measurements" in response.data
@@ -31,9 +31,9 @@ def test_predict_route_rejects_incomplete_diagnostic_input(client):
 def test_predict_route_keeps_patient_fields_out_of_model_features(client):
     data = {name: "1.0" for name in DIAGNOSTIC_FEATURES}
     data.update({
-        "patient_name": "Test Patient",
-        "patient_age": "45",
-        "patient_email": "test@example.invalid",
+        "patient_name": "",
+        "patient_age": "",
+        "patient_email": "",
     })
 
     response = client.post("/predict", data=data)

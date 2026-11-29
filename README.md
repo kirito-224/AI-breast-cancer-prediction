@@ -54,7 +54,7 @@ Example for a local PowerShell session:
 ```powershell
 $env:SECRET_KEY = (python -c "import secrets; print(secrets.token_hex(32))")
 $env:MAIL_SENDER = "you@example.com"
-$env:MAIL_PASSWORD = "your-smtp-app-password"
+# Provide MAIL_PASSWORD from a local secret store or hosting environment.
 python app.py
 ```
 
